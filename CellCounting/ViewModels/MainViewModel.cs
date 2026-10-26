@@ -15,6 +15,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _status = "준비";
     [ObservableProperty] private bool _isDirty;
 
+    /// <summary>라벨링 표시·내보내기·추론이 공유하는 전처리 파이프라인(프로젝트 설정을 따른다).</summary>
+    public PreprocessPipeline Preprocess { get; }
+
     public LabelingViewModel Labeling { get; }
     public TrainingViewModel Training { get; }
     public InferenceViewModel Inference { get; }
@@ -23,12 +26,14 @@ public sealed partial class MainViewModel : ObservableObject
 
     public MainViewModel()
     {
+        Preprocess = new PreprocessPipeline(Project.Preprocess);
         Labeling = new LabelingViewModel(this);
         Training = new TrainingViewModel(this);
         Inference = new InferenceViewModel(this);
         Labeling.LoadFromProject(Project);
     }
 
+    partial void OnProjectChanged(LabelProject value) { Preprocess.Settings = value.Preprocess; Preprocess.ClearCache(); }
     partial void OnProjectPathChanged(string? value) => OnPropertyChanged(nameof(Title));
     partial void OnIsDirtyChanged(bool value) => OnPropertyChanged(nameof(Title));
 

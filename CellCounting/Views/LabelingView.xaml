@@ -19,6 +19,7 @@
         <KeyBinding Key="Space" Command="{Binding ToggleDoneCommand}" />
         <KeyBinding Key="P" Command="{Binding AutoLabelCommand}" />
         <KeyBinding Key="Enter" Command="{Binding AcceptPredictedCommand}" />
+        <KeyBinding Key="C" Command="{Binding ProposeCandidatesCommand}" />
     </UserControl.InputBindings>
 
     <Grid>
@@ -66,6 +67,7 @@
                     <Separator />
                     <Button Content="완료 토글 (Space)" Command="{Binding ToggleDoneCommand}" />
                     <Separator />
+                    <Button Content="후보 박스 (C)" Command="{Binding ProposeCandidatesCommand}" ToolTip="배경 보정 이미지에서 밝기 편차 블롭을 찾아 박스를 제안합니다(점선). 모델이 없어도 동작합니다." />
                     <Button Content="자동 라벨 (P)" Command="{Binding AutoLabelCommand}" ToolTip="추론 탭에서 불러온 모델로 박스를 제안합니다(점선)" />
                     <Button Content="예측 확정 (Enter)" Command="{Binding AcceptPredictedCommand}" />
                     <Button Content="예측 제거" Command="{Binding RemovePredictedCommand}" />
@@ -81,6 +83,8 @@
             <StatusBar DockPanel.Dock="Bottom">
                 <TextBlock Text="{Binding ClassSummary}" />
                 <Separator />
+                <TextBlock Text="{Binding RoiText}" Foreground="#9CDCFE" />
+                <Separator />
                 <TextBlock Text="드래그: 박스 생성 | 클릭: 선택 | 1~5: 클래스 | Ctrl+휠: 확대" Foreground="Gray" />
             </StatusBar>
             <ctrl:AnnotationCanvas x:Name="Canvas"
@@ -88,12 +92,14 @@
                                    Boxes="{Binding CurrentImage.Boxes}"
                                    SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
                                    CurrentClass="{Binding SelectedClass}"
+                                   ViewOffset="{Binding ViewOffset}"
                                    Zoom="{Binding Zoom, Mode=TwoWay}" />
         </DockPanel>
         <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="#444" />
 
         <!-- 우: 클래스/속성 -->
-        <StackPanel Grid.Column="4" Margin="6">
+        <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="6">
             <TextBlock FontWeight="Bold" Margin="0,0,0,4">클래스 (단축키 1~5)</TextBlock>
             <ItemsControl ItemsSource="{Binding Classes}">
                 <ItemsControl.ItemTemplate>
@@ -139,10 +145,56 @@
             </TextBlock>
 
             <Separator Margin="0,10" />
+            <TextBlock FontWeight="Bold">전처리</TextBlock>
+            <CheckBox Content="전처리 적용 (표시·내보내기·추론)" IsChecked="{Binding Pre.Enabled}" Margin="0,4,0,2"
+                      ToolTip="끄면 원본 그대로 라벨링하고 내보내기/추론도 원본을 씁니다." />
+            <CheckBox Content="채널 ROI 자동 검출" IsChecked="{Binding Pre.AutoRoi}" IsEnabled="{Binding Pre.Enabled}" Margin="0,2"
+                      ToolTip="어두운 채널 벽 두 줄을 찾아 그 안쪽만 사용합니다." />
+            <DockPanel Margin="0,2" IsEnabled="{Binding Pre.Enabled}">
+                <TextBlock Text="벽 여백 px" VerticalAlignment="Center" Width="80" />
+                <TextBox Text="{Binding Pre.RoiMarginPx, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
+            <UniformGrid Columns="2" Margin="0,2" IsEnabled="{Binding Pre.Enabled}">
+                <Button Content="ROI 재검출" Command="{Binding RedetectRoiCommand}" Margin="0,0,2,0" />
+                <Button Content="ROI 전체로" Command="{Binding ResetRoiCommand}" Margin="2,0,0,0" ToolTip="벽 검출이 틀렸을 때 이 이미지는 전체 영역을 씁니다." />
+            </UniformGrid>
+            <TextBlock Margin="0,6,0,2">배경 보정</TextBlock>
+            <ComboBox ItemsSource="{Binding BackgroundModes}" SelectedItem="{Binding Pre.Background}" IsEnabled="{Binding Pre.Enabled}"
+                      ToolTip="FlatField: 이미지 한 장에서 추정. SampleMedian: 같은 샘플 프레임들의 중앙값(정지 프레임 촬영에 권장)." />
+            <DockPanel Margin="0,4" IsEnabled="{Binding Pre.Enabled}">
+                <TextBlock Text="중앙값 프레임" VerticalAlignment="Center" Width="80" />
+                <TextBox Text="{Binding Pre.MedianFrames, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
+            <DockPanel Margin="0,4" IsEnabled="{Binding Pre.Enabled}">
+                <TextBlock VerticalAlignment="Center" Width="80">
+                    <Run Text="대비 ×" /><Run Text="{Binding Pre.ContrastGain, Mode=OneWay, StringFormat=F1}" />
+                </TextBlock>
+                <Slider Minimum="1" Maximum="5" Value="{Binding Pre.ContrastGain}" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                        ToolTip="표시 전용. 학습/추론 이미지에는 적용되지 않습니다." />
+            </DockPanel>
+            <TextBlock Margin="0,6,0,2" FontWeight="Bold">후보 박스 (C)</TextBlock>
+            <DockPanel Margin="0,2">
+                <TextBlock Text="세포 지름 px" VerticalAlignment="Center" Width="80" />
+                <TextBox Text="{Binding Pre.CellDiameterPx, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
+            <DockPanel Margin="0,2">
+                <TextBlock VerticalAlignment="Center" Width="80">
+                    <Run Text="감도 " /><Run Text="{Binding Pre.CandidateSensitivity, Mode=OneWay, StringFormat=F1}" />
+                </TextBlock>
+                <Slider Minimum="2" Maximum="10" Value="{Binding Pre.CandidateSensitivity}" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                        ToolTip="잡음 대비 몇 배를 넘어야 세포로 볼지. 낮을수록 많이(잡음 포함) 찾습니다." />
+            </DockPanel>
+            <Button Content="후보 박스 제안 (C)" Command="{Binding ProposeCandidatesCommand}" Padding="6" Margin="0,4,0,0" />
+            <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
+                크기로 debris/cluster, 중심 밝기로 live/dead 를 추정한 제안입니다. 틀린 것은 지우고 1~4 키로 고친 뒤 Enter 로 확정하세요.
+            </TextBlock>
+
+            <Separator Margin="0,10" />
             <Button Content="YOLO 데이터셋 내보내기" Command="{Binding ExportYoloCommand}" Padding="6" />
             <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
-                박스가 있거나 '완료' 표시된 이미지만 내보냅니다. 점선(미확정 예측)은 제외됩니다.
+                박스가 있거나 '완료' 표시된 이미지만 내보냅니다. 점선(미확정 예측)은 제외됩니다. 전처리가 켜져 있으면 ROI 크롭·배경 보정본이 저장됩니다.
             </TextBlock>
         </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

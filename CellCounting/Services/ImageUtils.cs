@@ -85,6 +85,34 @@ public static class ImageUtils
         }
     }
 
+    /// <summary>BGR24 버퍼 → 고정(Frozen) BitmapSource. 96 DPI.</summary>
+    public static BitmapSource FromBgr24(RgbBuffer buf)
+    {
+        var bmp = BitmapSource.Create(buf.Width, buf.Height, 96, 96, PixelFormats.Bgr24, null, buf.Data, buf.Stride);
+        bmp.Freeze();
+        return bmp;
+    }
+
+    public static void SavePng(RgbBuffer buf, string path)
+    {
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(FromBgr24(buf)));
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        using var fs = File.Create(path);
+        enc.Save(fs);
+    }
+
+    /// <summary>영역을 잘라 새 버퍼를 만든다. 영역은 이미지 안으로 클램프된다.</summary>
+    public static RgbBuffer Crop(RgbBuffer src, int x, int y, int w, int h)
+    {
+        var r = ClampRect(x, y, w, h, src.Width, src.Height);
+        if (r.X == 0 && r.Y == 0 && r.Width == src.Width && r.Height == src.Height) return src;
+        var data = new byte[r.Width * r.Height * 3];
+        for (var row = 0; row < r.Height; row++)
+            Buffer.BlockCopy(src.Data, ((r.Y + row) * src.Width + r.X) * 3, data, row * r.Width * 3, r.Width * 3);
+        return new RgbBuffer { Data = data, Width = r.Width, Height = r.Height };
+    }
+
     public static Int32Rect ClampRect(int x, int y, int w, int h, int maxW, int maxH)
     {
         x = Math.Clamp(x, 0, Math.Max(0, maxW - 1)); y = Math.Clamp(y, 0, Math.Max(0, maxH - 1));

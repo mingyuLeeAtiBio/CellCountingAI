@@ -31,6 +31,10 @@ public partial class AnnotationCanvas : UserControl
     public static readonly DependencyProperty ZoomProperty =
         DependencyProperty.Register(nameof(Zoom), typeof(double), typeof(AnnotationCanvas),
             new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnZoomChanged));
+    /// <summary>표시 이미지의 원점이 원본 이미지에서 어디인지(ROI 크롭 오프셋). 박스 좌표는 원본 기준.</summary>
+    public static readonly DependencyProperty ViewOffsetProperty =
+        DependencyProperty.Register(nameof(ViewOffset), typeof(Point), typeof(AnnotationCanvas),
+            new PropertyMetadata(new Point(0, 0), OnViewOffsetChanged));
     public static readonly DependencyProperty IsReadOnlyProperty =
         DependencyProperty.Register(nameof(IsReadOnly), typeof(bool), typeof(AnnotationCanvas), new PropertyMetadata(false));
     public static readonly DependencyProperty StrokeThicknessProperty =
@@ -43,6 +47,7 @@ public partial class AnnotationCanvas : UserControl
     public BoxAnnotation? SelectedBox { get => (BoxAnnotation?)GetValue(SelectedBoxProperty); set => SetValue(SelectedBoxProperty, value); }
     public LabelClass? CurrentClass { get => (LabelClass?)GetValue(CurrentClassProperty); set => SetValue(CurrentClassProperty, value); }
     public double Zoom { get => (double)GetValue(ZoomProperty); set => SetValue(ZoomProperty, value); }
+    public Point ViewOffset { get => (Point)GetValue(ViewOffsetProperty); set => SetValue(ViewOffsetProperty, value); }
     public bool IsReadOnly { get => (bool)GetValue(IsReadOnlyProperty); set => SetValue(IsReadOnlyProperty, value); }
     public double StrokeThickness { get => (double)GetValue(StrokeThicknessProperty); set => SetValue(StrokeThicknessProperty, value); }
     public double SelectedStrokeThickness { get => (double)GetValue(SelectedStrokeThicknessProperty); set => SetValue(SelectedStrokeThicknessProperty, value); }
@@ -71,6 +76,12 @@ public partial class AnnotationCanvas : UserControl
             c.FitToView();
         }
         else { c.Root.Width = c.Root.Height = 0; }
+    }
+
+    private static void OnViewOffsetChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var c = (AnnotationCanvas)d; var p = (Point)e.NewValue;
+        c.BoxTranslate.X = -p.X; c.BoxTranslate.Y = -p.Y;
     }
 
     private static void OnSelectedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -154,7 +165,7 @@ public partial class AnnotationCanvas : UserControl
         var cls = CurrentClass;
         var box = new BoxAnnotation
         {
-            X = r.X, Y = r.Y, Width = r.Width, Height = r.Height,
+            X = r.X + ViewOffset.X, Y = r.Y + ViewOffset.Y, Width = r.Width, Height = r.Height,
             ClassId = cls?.Id ?? 0, ColorHex = cls?.ColorHex ?? "#00FF00",
             IsPredicted = false, Confidence = 1f,
         };
@@ -175,6 +186,7 @@ public partial class AnnotationCanvas : UserControl
     private BoxAnnotation? HitTest(Point p)
     {
         if (Boxes is null) return null;
+        p = new Point(p.X + ViewOffset.X, p.Y + ViewOffset.Y);   // 표시 좌표 → 원본 좌표
         BoxAnnotation? best = null; var bestArea = double.MaxValue;
         var tol = 2 / Math.Max(Zoom, 0.01);
         foreach (var b in Boxes)

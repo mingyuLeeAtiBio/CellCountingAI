@@ -4,10 +4,12 @@ namespace CellCounting.Models;
 public sealed class LabelProject
 {
     public string Name { get; set; } = "CellCounting";
-    public int FormatVersion { get; set; } = 1;
+    public int FormatVersion { get; set; } = 2;
     public List<LabelClass> Classes { get; set; } = LabelClass.DefaultTrypanBlue();
     public List<ImageItem> Images { get; set; } = [];
     public CaptureSettings Capture { get; set; } = new();
+    /// <summary>ROI 크롭·배경 보정·후보 박스 설정. FormatVersion 2 부터.</summary>
+    public PreprocessSettings Preprocess { get; set; } = new();
 }
 
 /// <summary>촬영/광학 파라미터. 농도(cells/mL) 환산에 사용.</summary>

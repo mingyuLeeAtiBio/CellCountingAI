@@ -14,11 +14,12 @@
                   HorizontalScrollBarVisibility="Auto"
                   VerticalScrollBarVisibility="Auto"
                   PreviewMouseWheel="Scroller_PreviewMouseWheel">
-        <Grid x:Name="Root" HorizontalAlignment="Left" VerticalAlignment="Top">
+        <Grid x:Name="Root" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True">
             <Grid.LayoutTransform>
                 <ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1" />
             </Grid.LayoutTransform>
 
+            <!-- 박스 좌표는 원본 이미지 기준이고 표시 이미지는 ROI 크롭일 수 있으므로 ViewOffset 만큼 되돌린다 -->
             <Image x:Name="Img" Stretch="Fill"
                    RenderOptions.BitmapScalingMode="NearestNeighbor"
                    Source="{Binding ImageSource, ElementName=Self}" />
@@ -26,6 +27,9 @@
             <!-- 박스 레이어: 히트테스트는 Overlay 에서 수학적으로 처리하므로 꺼둔다 -->
             <ItemsControl IsHitTestVisible="False"
                           ItemsSource="{Binding Boxes, ElementName=Self}">
+                <ItemsControl.RenderTransform>
+                    <TranslateTransform x:Name="BoxTranslate" />
+                </ItemsControl.RenderTransform>
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <Canvas />

@@ -8,7 +8,9 @@ CellCounting/              WPF 앱 (.NET 10)
   Models/                  LabelProject, ImageItem, BoxAnnotation, Detection, TrainingConfig
   Services/
     ProjectStore           project.json 저장/로드
-    YoloExporter           YOLO 데이터셋 내보내기 (샘플 단위 train/val 분할)
+    YoloExporter           YOLO 데이터셋 내보내기 (샘플 단위 train/val 분할, 전처리본 저장)
+    Preprocessor           채널 ROI 검출, 배경(플랫필드/프레임 중앙값) 보정, 표시용 대비, 후보 박스
+    PreprocessPipeline     위 알고리즘을 프로젝트 설정대로 묶음. 라벨링·내보내기·추론이 공유
     OnnxDetector           YOLO ONNX 추론 (타일링 + NMS, YOLO11/26 출력 자동 인식)
     OnnxPatchClassifier    2단계 생/사 패치 분류기
     CountingService        카운트 → 생존율 / cells/mL 환산
@@ -48,7 +50,11 @@ CUDA/TensorRT 로 바꾸려면 패키지를 `Microsoft.ML.OnnxRuntime.Gpu` 로 �
 ```powershell
 dotnet run --project CellCounting.Cli -- detect --model best.onnx --image frame.png [--classifier cls.onnx] [--conf 0.25] [--iou 0.5] [--cpu] [--no-tile]
 dotnet run --project CellCounting.Cli -- detect --model best.onnx --dir frames\ --um-per-px 0.5 --depth-um 100 --dilution 2
+dotnet run --project CellCounting.Cli -- preprocess --image frame.png --out frame.pre.png [--bg none|flat|median --dir frames\] [--margin 12] [--diameter 20] [--k 4] [--contrast 2]
 ```
+
+`preprocess` 는 채널 ROI 크롭 + 배경 보정 결과에 후보 박스를 그려 PNG 로 저장한다(전처리 파라미터를 눈으로 점검할 때).
+`detect` 는 기본적으로 원본을 그대로 넣어 Python 과 패리티를 유지하고, `--preprocess` 를 주면 WPF 앱과 같은 전처리를 거친다.
 
 `ml/infer_check.py` 와 같은 이미지를 넣으면 Python(onnxruntime) 결과와 비교할 수 있다. 합성 데이터 기준으로
 640px 원본 입력은 점수 오차 0, 768px(축소) 입력은 점수 오차 1% 이내로 일치한다(cv2 INTER_LINEAR 기준).
@@ -62,7 +68,7 @@ WPF 앱도 시작 인수를 받는다: `CellCounting.exe --model best.onnx [--cl
 dotnet test CellCounting.slnx
 ```
 
-핵심 서비스(YOLO 내보내기, 프로젝트 저장, NMS, 농도 환산, 텐서 전처리)의 단위 테스트가 `CellCounting.Tests` 에 있다.
+핵심 서비스(YOLO 내보내기, 프로젝트 저장, NMS, 농도 환산, 텐서 전처리, 채널 ROI/배경 보정/후보 박스)의 단위 테스트가 `CellCounting.Tests` 에 있다.
 
 ## 2. 워크플로
 
@@ -70,8 +76,16 @@ dotnet test CellCounting.slnx
 - **폴더 추가**: 하위 폴더명이 **샘플 ID** 가 된다. train/val 분할은 이미지가 아니라 샘플 단위로 하므로(누수 방지) 샘플(런)별로 폴더를 나눠 두는 것이 좋다.
 - 드래그로 박스를 그리고 `1~5` 키로 클래스를 바꾼다. 기본 클래스: `0 live`, `1 dead`, `2 cluster`, `3 debris`.
 - `Space` 로 이미지 완료 표시(박스가 없는 음성 이미지도 학습에 포함됨).
+- **전처리**(우측 패널, 프로젝트에 저장): 라벨링 화면·YOLO 내보내기·추론 탭이 같은 파이프라인을 쓴다.
+  - *채널 ROI 자동 검출*: 행/열 밝기 프로파일에서 어두운 벽 두 줄을 찾아 그 안쪽(+여백)만 쓴다. 이미지별 ROI 는 프로젝트에 저장되며
+    **ROI 재검출** / **ROI 전체로** 로 고칠 수 있다. 박스 좌표는 항상 원본 기준이므로 ROI 를 바꿔도 라벨은 그대로다.
+  - *배경 보정*: `FlatField`(한 장에서 저해상도 배경 추정 후 나눔) 또는 `SampleMedian`(같은 샘플 프레임들의 픽셀별 중앙값, 정지 프레임 촬영에 권장).
+    채널별로 나누므로 조명 기울기·얼룩은 사라지고 트리판블루 색은 남는다.
+  - *대비*: 표시 전용. 학습/추론 이미지에는 적용되지 않는다.
+  - **후보 박스(C)**: 모델 없이 배경 편차 블롭으로 점선 박스를 제안한다. 크기로 debris/cluster, 어두운 고리 대비 중심 밝기로 live/dead 를 추정.
+    세포 지름(px)과 감도를 맞춘 뒤 틀린 것을 지우고 `Enter` 로 확정한다.
 - **자동 라벨(P)**: 추론 탭에서 모델을 불러두면 점선 박스를 제안한다. 틀린 것을 지우고 `Enter` 로 확정 → 능동학습 루프.
-- **YOLO 데이터셋 내보내기** → `data.yaml` 이 학습 탭에 자동 입력된다.
+- **YOLO 데이터셋 내보내기** → `data.yaml` 이 학습 탭에 자동 입력된다. 전처리가 켜져 있으면 ROI 크롭·배경 보정본을 PNG 로 저장하고 라벨을 ROI 기준으로 변환한다.
 
 ### 학습 탭
 - **환경 점검** 으로 Python/PyTorch/GPU 를 확인한다.
@@ -80,7 +94,8 @@ dotnet test CellCounting.slnx
   검출기는 위치만, 분류기는 생사만 담당하므로 새 세포주/조명에서는 분류기만 재학습하면 된다.
 
 ### 추론 / 카운팅 탭
-- 검출기(+분류기) ONNX 를 불러와 이미지 한 장 또는 폴더 전체를 카운트한다.
+- 검출기(+분류기) ONNX 를 불러와 이미지 한 장 또는 폴더 전체를 카운트한다. 프로젝트의 전처리 설정이 그대로 적용되고(폴더 추론은 그 폴더 프레임으로 중앙값 배경),
+  농도 환산의 프레임 면적은 ROI 크기를 쓴다.
 - 농도 환산: `cells/mL = (live+dead) / 프레임부피(µL) × 1000 × 희석배수`,
   `프레임부피 = 가로µm × 세로µm × 챔버깊이µm × 1e-9`. µm/pixel, 챔버 깊이, 희석배수는 프로젝트에 저장된다.
 - CSV 내보내기로 프레임별 결과와 합계를 저장한다.

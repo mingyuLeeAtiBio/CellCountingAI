@@ -14,7 +14,14 @@ public static class YoloExporter
 {
     public sealed record ExportSummary(int TrainImages, int ValImages, int TrainBoxes, int ValBoxes, string DataYaml, bool SplitBySample);
 
-    public static ExportSummary Export(LabelProject project, string outDir, double valFraction, int seed = 42, bool predictedAsLabels = false)
+    /// <summary>
+    /// 이미지별 전처리 결과. <see cref="Pixels"/> 가 null 이면 원본 파일을 그대로 복사하고,
+    /// 아니면 PNG 로 저장하며 박스는 <see cref="Roi"/> 기준 좌표로 옮기고 ROI 밖은 잘라낸다.
+    /// </summary>
+    public sealed record ExportImage(ImageUtils.RgbBuffer? Pixels, PixelRect Roi);
+
+    public static ExportSummary Export(LabelProject project, string outDir, double valFraction, int seed = 42, bool predictedAsLabels = false,
+        Func<ImageItem, ExportImage>? transform = null)
     {
         var images = project.Images.Where(i => i.Boxes.Count > 0 || i.IsDone).ToList();
         if (images.Count == 0) throw new InvalidOperationException("내보낼 라벨이 없습니다. 박스를 그리거나 이미지를 '완료'로 표시하세요.");
@@ -37,18 +44,26 @@ public static class YoloExporter
             while (!usedNames.Add(name)) name = $"{stem}_{k++}";
             var ext = Path.GetExtension(img.Path);
 
-            var dst = Path.Combine(outDir, "images", split, name + ext);
-            File.Copy(img.Path, dst, overwrite: true);
+            var tr = transform?.Invoke(img);
+            var roi = tr?.Roi ?? PixelRect.Full(img.Width, img.Height);
+            if (tr?.Pixels is { } px)
+            {
+                ImageUtils.SavePng(px, Path.Combine(outDir, "images", split, name + ".png"));
+                roi = new PixelRect(roi.X, roi.Y, px.Width, px.Height);
+            }
+            else
+                File.Copy(img.Path, Path.Combine(outDir, "images", split, name + ext), overwrite: true);
 
             var sb = new StringBuilder();
             foreach (var b in img.Boxes)
             {
                 if (b.IsPredicted && !predictedAsLabels) continue;
-                if (img.Width <= 0 || img.Height <= 0) continue;
-                var cx = Math.Clamp(b.CenterX / img.Width, 0, 1);
-                var cy = Math.Clamp(b.CenterY / img.Height, 0, 1);
-                var w = Math.Clamp(b.Width / img.Width, 0, 1);
-                var h = Math.Clamp(b.Height / img.Height, 0, 1);
+                if (roi.IsEmpty) continue;
+                if (PreprocessPipeline.ToRoi(b.X, b.Y, b.Width, b.Height, roi) is not { } rb) continue;   // ROI 밖 박스 제외
+                var cx = Math.Clamp((rb.X + rb.W / 2) / roi.Width, 0, 1);
+                var cy = Math.Clamp((rb.Y + rb.H / 2) / roi.Height, 0, 1);
+                var w = Math.Clamp(rb.W / roi.Width, 0, 1);
+                var h = Math.Clamp(rb.H / roi.Height, 0, 1);
                 sb.Append(CultureInfo.InvariantCulture, $"{b.ClassId} {cx:F6} {cy:F6} {w:F6} {h:F6}\n");
                 if (split == "val") valBox++; else trainBox++;
             }

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -19,21 +20,38 @@ public sealed partial class LabelingViewModel : ObservableObject
     public ObservableCollection<ImageItem> Images { get; } = [];
     public ObservableCollection<LabelClass> Classes { get; } = [];
 
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(NextImageCommand), nameof(PrevImageCommand), nameof(AutoLabelCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(NextImageCommand), nameof(PrevImageCommand), nameof(AutoLabelCommand), nameof(ProposeCandidatesCommand), nameof(RedetectRoiCommand), nameof(ResetRoiCommand))]
     private ImageItem? _currentImage;
+    /// <summary>캔버스에 표시되는 비트맵(전처리가 켜져 있으면 ROI 크롭 + 배경 보정 + 대비 적용본).</summary>
     [ObservableProperty] private BitmapSource? _currentBitmap;
+    /// <summary>표시 비트맵의 원점이 원본 이미지에서 어디인지. 박스 좌표는 항상 원본 기준.</summary>
+    [ObservableProperty] private Point _viewOffset;
+    [ObservableProperty] private string _roiText = "";
     [ObservableProperty] private BoxAnnotation? _selectedBox;
     [ObservableProperty] private LabelClass? _selectedClass;
     [ObservableProperty] private double _zoom = 1.0;
     [ObservableProperty] private string _classSummary = "";
-    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(AutoLabelCommand), nameof(ProposeCandidatesCommand), nameof(ExportYoloCommand))]
+    private bool _isBusy;
+    /// <summary>프로젝트의 전처리 설정(바인딩용). 프로젝트가 바뀌면 교체된다.</summary>
+    [ObservableProperty] private PreprocessSettings _pre;
+
+    public BackgroundMode[] BackgroundModes { get; } = Enum.GetValues<BackgroundMode>();
 
     public int LabeledCount => Images.Count(i => i.Boxes.Count > 0 || i.IsDone);
     public int TotalBoxes => Images.Sum(i => i.Boxes.Count);
 
+    // 현재 이미지의 원본 픽셀과 전처리(대비 제외) 결과. 후보 박스·대비 조절에 재사용한다.
+    private ImageUtils.RgbBuffer? _raw;
+    private ImageUtils.RgbBuffer? _corrected;
+    private PixelRect _currentRoi;
+    private int _renderVersion;
+
     public LabelingViewModel(MainViewModel main)
     {
         _main = main;
+        _pre = main.Project.Preprocess;
+        HookSettings(_pre);
         Images.CollectionChanged += (_, _) => NotifyCounts();
     }
 
@@ -44,6 +62,7 @@ public sealed partial class LabelingViewModel : ObservableObject
         Classes.Clear();
         foreach (var c in p.Classes.OrderBy(c => c.Id)) Classes.Add(c);
         SelectedClass = Classes.FirstOrDefault();
+        if (!ReferenceEquals(Pre, p.Preprocess)) { UnhookSettings(Pre); Pre = p.Preprocess; HookSettings(Pre); }
         CurrentImage = Images.FirstOrDefault();
     }
 
@@ -75,12 +94,14 @@ public sealed partial class LabelingViewModel : ObservableObject
     partial void OnCurrentImageChanged(ImageItem? value)
     {
         SelectedBox = null;
-        if (value is null) { CurrentBitmap = null; ClassSummary = ""; return; }
+        _raw = null; _corrected = null;
+        if (value is null) { CurrentBitmap = null; ViewOffset = new Point(); RoiText = ""; ClassSummary = ""; return; }
         try
         {
             var bmp = ImageUtils.LoadBitmap(value.Path);
             if (value.Width == 0) { value.Width = bmp.PixelWidth; value.Height = bmp.PixelHeight; }
-            CurrentBitmap = bmp;
+            _raw = ImageUtils.ToBgr24(bmp);
+            _ = RerenderAsync();
         }
         catch (Exception ex)
         {
@@ -96,6 +117,146 @@ public sealed partial class LabelingViewModel : ObservableObject
         var parts = Classes.Select(c => $"{c.Name}: {CurrentImage.Boxes.Count(b => b.ClassId == c.Id)}");
         var pred = CurrentImage.Boxes.Count(b => b.IsPredicted);
         ClassSummary = string.Join("   ", parts) + (pred > 0 ? $"   (미확정 예측 {pred})" : "");
+    }
+
+    // ---------- 전처리 ----------
+
+    private void HookSettings(PreprocessSettings s) => s.PropertyChanged += OnPreChanged;
+    private void UnhookSettings(PreprocessSettings s) => s.PropertyChanged -= OnPreChanged;
+
+    private void OnPreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _main.MarkDirty();
+        switch (e.PropertyName)
+        {
+            case nameof(PreprocessSettings.ContrastGain):
+                RerenderContrastOnly();
+                return;
+            case nameof(PreprocessSettings.CandidateSensitivity):
+                return;   // 후보 박스 제안 시에만 쓰인다
+            case nameof(PreprocessSettings.RoiMarginPx):
+                foreach (var i in Images) i.Roi = null;   // 여백이 바뀌면 모든 ROI 를 다시 검출
+                break;
+            case nameof(PreprocessSettings.MedianFrames):
+            case nameof(PreprocessSettings.CellDiameterPx):
+                _main.Preprocess.ClearCache();
+                break;
+        }
+        _ = RerenderAsync();
+    }
+
+    /// <summary>같은 샘플(SampleId, 없으면 같은 폴더)의 프레임 경로. SampleMedian 배경에 쓰인다.</summary>
+    private (string Key, List<string> Frames) SampleFramesOf(ImageItem img)
+    {
+        if (!string.IsNullOrWhiteSpace(img.SampleId))
+            return ("sample:" + img.SampleId, Images.Where(i => i.SampleId == img.SampleId).Select(i => i.Path).ToList());
+        var dir = Path.GetDirectoryName(img.Path) ?? "";
+        return ("dir:" + dir, Images.Where(i => string.Equals(Path.GetDirectoryName(i.Path), dir, StringComparison.OrdinalIgnoreCase)).Select(i => i.Path).ToList());
+    }
+
+    private async Task RerenderAsync()
+    {
+        var raw = _raw; var img = CurrentImage;
+        if (raw is null || img is null) return;
+        var ver = ++_renderVersion;
+        var pipeline = _main.Preprocess; var settings = Pre;
+        var (key, frames) = SampleFramesOf(img);
+        var storedRoi = img.Roi;
+        IsBusy = true;
+        try
+        {
+            var (res, view) = await Task.Run(() =>
+            {
+                var r = pipeline.Run(raw, storedRoi, key, frames);
+                var v = settings.Enabled ? Preprocessor.EnhanceContrast(r.Image, settings.ContrastGain) : r.Image;
+                return (r, ImageUtils.FromBgr24(v));
+            });
+            if (ver != _renderVersion) return;   // 그 사이 다른 이미지/설정으로 바뀜
+            if (settings.Enabled && settings.AutoRoi && img.Roi is null) { img.Roi = res.Roi; _main.MarkDirty(); }
+            _corrected = res.Image; _currentRoi = res.Roi;
+            CurrentBitmap = view;
+            ViewOffset = new Point(res.Roi.X, res.Roi.Y);
+            var full = res.Roi.X == 0 && res.Roi.Y == 0 && res.Roi.Width == raw.Width && res.Roi.Height == raw.Height;
+            RoiText = !settings.Enabled ? "전처리 꺼짐(원본)"
+                : (full ? "ROI: 전체" : $"ROI: {res.Roi}") + (res.BackgroundCorrected ? $" | 배경 {settings.Background}" : " | 배경 보정 없음");
+        }
+        catch (Exception ex) { if (ver == _renderVersion) _main.Status = $"전처리 실패: {ex.Message}"; }
+        finally { if (ver == _renderVersion) IsBusy = false; }
+    }
+
+    private void RerenderContrastOnly()
+    {
+        var c = _corrected; if (c is null || !Pre.Enabled) return;
+        var gain = Pre.ContrastGain;
+        var ver = _renderVersion;
+        Task.Run(() => ImageUtils.FromBgr24(Preprocessor.EnhanceContrast(c, gain))).ContinueWith(t =>
+        {
+            if (t.IsCompletedSuccessfully && ver == _renderVersion) CurrentBitmap = t.Result;
+        }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private bool HasImage() => CurrentImage != null;
+
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void RedetectRoi()
+    {
+        if (CurrentImage is null) return;
+        CurrentImage.Roi = null;
+        if (!Pre.Enabled) Pre.Enabled = true; else if (!Pre.AutoRoi) Pre.AutoRoi = true; else _ = RerenderAsync();
+    }
+
+    /// <summary>현재 이미지의 ROI 를 전체로 고정한다(벽 검출이 틀렸을 때).</summary>
+    [RelayCommand(CanExecute = nameof(HasImage))]
+    private void ResetRoi()
+    {
+        if (CurrentImage is null || _raw is null) return;
+        CurrentImage.Roi = PixelRect.Full(_raw.Width, _raw.Height);
+        _main.MarkDirty();
+        _ = RerenderAsync();
+    }
+
+    private bool CanPropose() => CurrentImage != null && !IsBusy;
+
+    /// <summary>배경 편차 블롭으로 후보 박스를 제안한다(점선). 기존 미확정 예측은 지우고 다시 만든다.</summary>
+    [RelayCommand(CanExecute = nameof(CanPropose))]
+    private async Task ProposeCandidatesAsync()
+    {
+        var img = CurrentImage; var src = _corrected; var roi = _currentRoi;
+        if (img is null || src is null) return;
+        var d = Pre.CellDiameterPx; var k = Pre.CandidateSensitivity;
+        var ids = ClassIds();
+        IsBusy = true;
+        try
+        {
+            var dets = await Task.Run(() => PreprocessPipeline.FromRoi(
+                Preprocessor.FindCandidates(src, d, k, ids.live, ids.dead, ids.cluster, ids.debris), roi));
+            if (CurrentImage != img) return;
+            foreach (var b in img.Boxes.Where(b => b.IsPredicted).ToList()) img.Boxes.Remove(b);
+            AddPredicted(img, dets);
+            _main.Status = $"후보 박스 {dets.Count}개 제안 (점선). 틀린 것은 지우고 Enter 로 확정하세요. 감도를 낮추면 더 많이 찾습니다.";
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "후보 박스 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
+        finally { IsBusy = false; }
+    }
+
+    private (int live, int dead, int cluster, int debris) ClassIds()
+    {
+        int Find(string name, int fallback) => Classes.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Id ?? fallback;
+        var live = Classes.FirstOrDefault(c => c.Role == ViabilityRole.Live)?.Id ?? Find("live", 0);
+        var dead = Classes.FirstOrDefault(c => c.Role == ViabilityRole.Dead)?.Id ?? Find("dead", live);
+        return (live, dead, Find("cluster", live), Find("debris", live));
+    }
+
+    private void AddPredicted(ImageItem img, IEnumerable<Detection> dets)
+    {
+        var colors = Classes.ToDictionary(c => c.Id, c => c.ColorHex);
+        foreach (var d in dets)
+            img.Boxes.Add(new BoxAnnotation
+            {
+                X = d.X1, Y = d.Y1, Width = d.Width, Height = d.Height,
+                ClassId = d.ClassId, ColorHex = colors.GetValueOrDefault(d.ClassId, "#FFFFFF"),
+                IsPredicted = true, Confidence = d.Score,
+            });
     }
 
     // ---------- 이미지 추가 ----------
@@ -144,7 +305,7 @@ public sealed partial class LabelingViewModel : ObservableObject
             Images.Add(item);
             added++;
         }
-        if (added > 0) { _main.MarkDirty(); CurrentImage ??= Images.FirstOrDefault(); }
+        if (added > 0) { _main.MarkDirty(); _main.Preprocess.ClearCache(); CurrentImage ??= Images.FirstOrDefault(); }
         return added;
     }
 
@@ -236,7 +397,7 @@ public sealed partial class LabelingViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanAutoLabel))]
     private async Task AutoLabelAsync()
     {
-        if (CurrentImage is null || CurrentBitmap is null) return;
+        if (CurrentImage is null || _raw is null) return;
         var det = _main.Inference.Detector;
         if (det is null)
         {
@@ -246,18 +407,10 @@ public sealed partial class LabelingViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var bmp = CurrentBitmap; var img = CurrentImage;
-            var dets = await Task.Run(() => _main.Inference.RunPipeline(bmp));
-            var colors = Classes.ToDictionary(c => c.Id, c => c.ColorHex);
-            foreach (var d in dets)
-            {
-                img.Boxes.Add(new BoxAnnotation
-                {
-                    X = d.X1, Y = d.Y1, Width = d.Width, Height = d.Height,
-                    ClassId = d.ClassId, ColorHex = colors.GetValueOrDefault(d.ClassId, "#FFFFFF"),
-                    IsPredicted = true, Confidence = d.Score,
-                });
-            }
+            var img = CurrentImage; var bmp = ImageUtils.FromBgr24(_raw);
+            var (key, frames) = SampleFramesOf(img);
+            var (dets, _) = await Task.Run(() => _main.Inference.RunPipeline(bmp, img.Roi, key, frames));
+            AddPredicted(img, dets);
             _main.Status = $"자동 라벨: {dets.Count}개 제안 (점선). 확인 후 '예측 확정'을 누르세요.";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "자동 라벨 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
@@ -266,21 +419,38 @@ public sealed partial class LabelingViewModel : ObservableObject
 
     // ---------- 내보내기 ----------
 
-    [RelayCommand]
-    private void ExportYolo()
+    private bool CanExport() => !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanExport))]
+    private async Task ExportYoloAsync()
     {
         var dlg = new OpenFolderDialog { Title = "YOLO 데이터셋 출력 폴더 선택" };
         if (dlg.ShowDialog() != true) return;
+        IsBusy = true;
         try
         {
             FlushToProject(_main.Project);
-            var s = YoloExporter.Export(_main.Project, dlg.FolderName, _main.Training.Config.ValFraction);
+            var project = _main.Project; var outDir = dlg.FolderName; var valFrac = _main.Training.Config.ValFraction;
+            var pipeline = _main.Preprocess; var pre = Pre;
+            var frameMap = Images.ToDictionary(i => i, SampleFramesOf);
+            var s = await Task.Run(() => YoloExporter.Export(project, outDir, valFrac, transform: img =>
+            {
+                if (!pre.Enabled) return new YoloExporter.ExportImage(null, PixelRect.Full(img.Width, img.Height));
+                var raw = ImageUtils.ToBgr24(ImageUtils.LoadBitmap(img.Path));
+                var (key, frames) = frameMap.TryGetValue(img, out var f) ? f : ("", new List<string>());
+                var r = pipeline.Run(raw, img.Roi, key, frames);
+                if (pre.AutoRoi && img.Roi is null) img.Roi = r.Roi;
+                var full = r.Roi.Width == raw.Width && r.Roi.Height == raw.Height;
+                return full && !r.BackgroundCorrected ? new YoloExporter.ExportImage(null, r.Roi) : new YoloExporter.ExportImage(r.Image, r.Roi);
+            }));
             _main.Training.DatasetYaml = s.DataYaml;
             _main.MarkDirty(); // split 이 기록됨
             var warn = s.SplitBySample ? "" : "\n\n주의: 샘플 ID 가 없어 이미지 단위로 분할했습니다. 같은 샘플의 프레임이 train/val 에 섞이면 성능이 과대평가됩니다. 폴더 단위로 이미지를 추가하면 폴더명이 샘플 ID 가 됩니다.";
-            MessageBox.Show($"train {s.TrainImages}장/{s.TrainBoxes}박스, val {s.ValImages}장/{s.ValBoxes}박스\n{s.DataYaml}{warn}", "내보내기 완료");
+            var preNote = pre.Enabled ? "\n\n전처리(ROI 크롭 + 배경 보정) 적용본을 PNG 로 저장했고 라벨은 ROI 기준으로 변환했습니다. 추론 탭도 같은 전처리를 거칩니다." : "";
+            MessageBox.Show($"train {s.TrainImages}장/{s.TrainBoxes}박스, val {s.ValImages}장/{s.ValBoxes}박스\n{s.DataYaml}{preNote}{warn}", "내보내기 완료");
             _main.Status = $"YOLO 데이터셋 내보냄: {dlg.FolderName}";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "내보내기 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
+        finally { IsBusy = false; }
     }
 }

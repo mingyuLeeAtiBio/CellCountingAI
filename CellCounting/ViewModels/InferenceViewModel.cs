@@ -90,15 +90,20 @@ public sealed partial class InferenceViewModel : ObservableObject
         }
     }
 
-    /// <summary>검출(+선택적 2단계 분류). 백그라운드 스레드에서 호출 가능.</summary>
-    public List<Detection> RunPipeline(BitmapSource bitmap)
+    /// <summary>
+    /// 전처리(ROI 크롭 + 배경 보정, 프로젝트 설정) → 검출(+선택적 2단계 분류). 백그라운드 스레드에서 호출 가능.
+    /// 반환 박스는 원본 프레임 좌표이며 Roi 는 실제로 검출한 영역(농도 환산의 프레임 면적)이다.
+    /// </summary>
+    public (List<Detection> Dets, PixelRect Roi) RunPipeline(BitmapSource bitmap, PixelRect? storedRoi = null,
+        string? sampleKey = null, IReadOnlyList<string>? sampleFrames = null)
     {
         if (Detector is null) throw new InvalidOperationException("검출기가 로드되지 않았습니다.");
         Detector.ConfThreshold = ConfThreshold; Detector.NmsIoU = NmsIoU;
-        var buf = ImageUtils.ToBgr24(bitmap);
-        var dets = Detector.Detect(buf);
-        if (Classifier != null) dets = Classifier.Reclassify(buf, dets);
-        return dets;
+        var raw = ImageUtils.ToBgr24(bitmap);
+        var pre = _main.Preprocess.Run(raw, storedRoi, sampleKey, sampleFrames);
+        var dets = Detector.Detect(pre.Image);
+        if (Classifier != null) dets = Classifier.Reclassify(pre.Image, dets);
+        return (PreprocessPipeline.FromRoi(dets, pre.Roi), pre.Roi);
     }
 
     [RelayCommand]
@@ -123,11 +128,11 @@ public sealed partial class InferenceViewModel : ObservableObject
         {
             var bmp = CurrentBitmap;
             var sw = Stopwatch.StartNew();
-            var dets = await Task.Run(() => RunPipeline(bmp));
+            var (dets, roi) = await Task.Run(() => RunPipeline(bmp));
             sw.Stop();
             InferenceMs = sw.Elapsed.TotalMilliseconds;
             ShowDetections(dets);
-            Result = CountingService.Count(dets, Classes, Capture, bmp.PixelWidth, bmp.PixelHeight);
+            Result = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height);
             _main.Status = $"검출 {dets.Count}개, {InferenceMs:F0} ms";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "추론 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
@@ -149,13 +154,14 @@ public sealed partial class InferenceViewModel : ObservableObject
         try
         {
             var results = new List<CountResult>();
+            var folderKey = dlg.FolderName;   // SampleMedian 모드: 폴더의 프레임들로 배경 중앙값
             foreach (var f in files)
             {
                 var bmp = ImageUtils.LoadBitmap(f);
                 var sw = Stopwatch.StartNew();
-                var dets = await Task.Run(() => RunPipeline(bmp));
+                var (dets, roi) = await Task.Run(() => RunPipeline(bmp, null, folderKey, files));
                 sw.Stop();
-                var r = CountingService.Count(dets, Classes, Capture, bmp.PixelWidth, bmp.PixelHeight);
+                var r = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height);
                 results.Add(r);
                 Frames.Add(new FrameRow(Path.GetFileName(f), r.Live, r.Dead, r.Other, r.Viability, r.ConcentrationPerMl, sw.Elapsed.TotalMilliseconds));
                 _main.Status = $"{Frames.Count}/{files.Count} 처리 중...";

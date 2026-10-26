@@ -29,6 +29,8 @@ public static class ProjectStore
         public string SampleId { get; set; } = "";
         public string Split { get; set; } = "";
         public bool IsDone { get; set; }
+        /// <summary>[x, y, w, h] 원본 픽셀 좌표. null 이면 미검출.</summary>
+        public int[]? Roi { get; set; }
         public List<BoxDto> Boxes { get; set; } = [];
     }
     private sealed class ProjectDto
@@ -37,6 +39,7 @@ public static class ProjectStore
         public int FormatVersion { get; set; } = 1;
         public List<LabelClass> Classes { get; set; } = [];
         public CaptureSettings Capture { get; set; } = new();
+        public PreprocessSettings Preprocess { get; set; } = new();
         public List<ImageDto> Images { get; set; } = [];
     }
 
@@ -45,11 +48,12 @@ public static class ProjectStore
         var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
         var dto = new ProjectDto
         {
-            Name = p.Name, FormatVersion = p.FormatVersion, Classes = p.Classes, Capture = p.Capture,
+            Name = p.Name, FormatVersion = p.FormatVersion, Classes = p.Classes, Capture = p.Capture, Preprocess = p.Preprocess,
             Images = p.Images.Select(i => new ImageDto
             {
                 Path = Path.GetRelativePath(dir, i.Path), Width = i.Width, Height = i.Height,
                 SampleId = i.SampleId, Split = i.Split, IsDone = i.IsDone,
+                Roi = i.Roi is { } r ? [r.X, r.Y, r.Width, r.Height] : null,
                 Boxes = i.Boxes.Select(b => new BoxDto { X = b.X, Y = b.Y, W = b.Width, H = b.Height, C = b.ClassId, Pred = b.IsPredicted, Conf = b.Confidence }).ToList(),
             }).ToList(),
         };
@@ -63,13 +67,14 @@ public static class ProjectStore
                   ?? throw new InvalidDataException("프로젝트 파일을 읽을 수 없습니다.");
         var classes = dto.Classes.Count > 0 ? dto.Classes : LabelClass.DefaultTrypanBlue();
         var colorById = classes.ToDictionary(c => c.Id, c => c.ColorHex);
-        var p = new LabelProject { Name = dto.Name, FormatVersion = dto.FormatVersion, Classes = classes, Capture = dto.Capture };
+        var p = new LabelProject { Name = dto.Name, FormatVersion = dto.FormatVersion, Classes = classes, Capture = dto.Capture, Preprocess = dto.Preprocess };
         foreach (var i in dto.Images)
         {
             var item = new ImageItem
             {
                 Path = Path.GetFullPath(Path.Combine(dir, i.Path)), Width = i.Width, Height = i.Height,
                 SampleId = i.SampleId, Split = i.Split, IsDone = i.IsDone,
+                Roi = i.Roi is { Length: 4 } a ? new PixelRect(a[0], a[1], a[2], a[3]) : null,
             };
             foreach (var b in i.Boxes)
                 item.Boxes.Add(new BoxAnnotation
