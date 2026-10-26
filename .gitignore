@@ -1,0 +1,17 @@
+bin/
+obj/
+.vs/
+*.user
+ml/.venv/
+ml/runs/
+ml/__pycache__/
+ml/**/__pycache__/
+*.pt
+*.onnx
+datasets/
+
+*.slnx.user
+CellCounting.Tests/bin/
+CellCounting.Tests/obj/
+CellCounting.Cli/bin/
+CellCounting.Cli/obj/

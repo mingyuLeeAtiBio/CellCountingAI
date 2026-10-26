@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="CellCounting.Cli/CellCounting.Cli.csproj" />
+  <Project Path="CellCounting.Tests/CellCounting.Tests.csproj" />
+  <Project Path="CellCounting/CellCounting.csproj" />
+</Solution>

@@ -1,0 +1,141 @@
+<UserControl x:Class="CellCounting.Views.TrainingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="clr-namespace:CellCounting.Controls"
+             xmlns:vm="clr-namespace:CellCounting.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:TrainingViewModel}">
+    <UserControl.Resources>
+        <Style TargetType="TextBlock" x:Key="Label">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="380" />
+            <ColumnDefinition Width="8" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- 좌: 설정 -->
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}">
+                <GroupBox Header="환경" Padding="6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="0">Python</TextBlock>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding PythonExe}" />
+                        <Button Grid.Row="0" Grid.Column="2" Content="..." Command="{Binding BrowsePythonCommand}" Margin="4,0,0,0" Padding="8,0" />
+
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="1">스크립트 폴더</TextBlock>
+                        <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding MlDir}" />
+
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="2">data.yaml</TextBlock>
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding DatasetYaml}" />
+                        <Button Grid.Row="2" Grid.Column="2" Content="..." Command="{Binding BrowseDatasetCommand}" Margin="4,0,0,0" Padding="8,0" />
+
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="3">출력 폴더</TextBlock>
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding OutputDir}" />
+                        <Button Grid.Row="3" Grid.Column="2" Content="..." Command="{Binding BrowseOutputCommand}" Margin="4,0,0,0" Padding="8,0" />
+                    </Grid>
+                </GroupBox>
+
+                <Button Content="환경 점검 (Python / PyTorch / GPU)" Command="{Binding CheckEnvCommand}" Margin="0,6" Padding="6" />
+
+                <GroupBox Header="검출기 (YOLO)" Padding="6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="0">기본 모델</TextBlock>
+                        <ComboBox Grid.Row="0" Grid.Column="1" IsEditable="True" ItemsSource="{Binding BaseModelChoices}" Text="{Binding Config.BaseModel}" Margin="0,2" />
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="1">Epochs</TextBlock>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Config.Epochs}" />
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="2">입력 크기</TextBlock>
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Config.ImageSize}" />
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="3">배치</TextBlock>
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Config.BatchSize}" />
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="4">검증 비율</TextBlock>
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Config.ValFraction}" />
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="5">런 이름</TextBlock>
+                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Config.RunName}" />
+                    </Grid>
+                </GroupBox>
+                <Button Content="▶ 검출기 학습 시작" Command="{Binding StartDetectorCommand}" Margin="0,6" Padding="6" FontWeight="Bold" />
+                <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap">
+                    Ultralytics 가중치는 AGPL-3.0 입니다. 상용 배포 시 Ultralytics 라이선스 구매 또는 Apache-2.0 계열(RF-DETR, D-FINE, YOLOX)로 교체를 검토하세요.
+                </TextBlock>
+
+                <GroupBox Header="2단계 생/사 분류기 (패치 CNN)" Padding="6" Margin="0,8,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition /><RowDefinition />
+                        </Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="0">패치 크기</TextBlock>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Config.PatchSize}" />
+                        <TextBlock Style="{StaticResource Label}" Grid.Row="1">Epochs</TextBlock>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Config.ClassifierEpochs}" />
+                    </Grid>
+                </GroupBox>
+                <Button Content="▶ 분류기 학습 시작" Command="{Binding StartClassifierCommand}" Margin="0,6" Padding="6" />
+                <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap">
+                    같은 data.yaml 의 박스를 잘라 live/dead 패치 분류기를 학습합니다. 검출기는 세포 위치만, 분류기는 생사만 담당하는 ViabiLens 구조입니다.
+                </TextBlock>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 우: 진행/로그 -->
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="180" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                <Button DockPanel.Dock="Right" Content="■ 중단" Command="{Binding StopCommand}" Padding="10,4" Margin="6,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="추론 탭에서 사용" Command="{Binding UseInInferenceCommand}" Padding="10,4" Margin="6,0,0,0" />
+                <StackPanel>
+                    <TextBlock>
+                        <Run Text="{Binding Stage}" FontWeight="Bold" />
+                        <Run Text="  epoch " /><Run Text="{Binding CurrentEpoch}" /><Run Text=" / " /><Run Text="{Binding TotalEpochs}" />
+                    </TextBlock>
+                    <ProgressBar Height="14" Value="{Binding Progress}" Maximum="100" Margin="0,4,0,0" />
+                </StackPanel>
+            </DockPanel>
+
+            <UniformGrid Grid.Row="1" Columns="2">
+                <ctrl:MetricChart Values="{Binding LossValues}" Title="train loss" Stroke="OrangeRed" Margin="0,0,4,0" />
+                <ctrl:MetricChart Values="{Binding MapValues}" Title="mAP50 / val acc" Stroke="DeepSkyBlue" Margin="4,0,0,0" />
+            </UniformGrid>
+
+            <DockPanel Grid.Row="2" Margin="0,6,0,2">
+                <Button DockPanel.Dock="Right" Content="로그 지우기" Command="{Binding ClearLogCommand}" Padding="8,2" />
+                <TextBlock Text="{Binding LastOnnxPath, StringFormat='ONNX: {0}'}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="LightGreen" />
+            </DockPanel>
+            <ListBox Grid.Row="3" x:Name="LogBox" ItemsSource="{Binding Log}" FontFamily="Consolas" FontSize="11"
+                     Background="#161616" Foreground="Gainsboro"
+                     VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+        </Grid>
+    </Grid>
+</UserControl>

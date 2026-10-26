@@ -1,0 +1,101 @@
+using System.IO;
+using System.Windows;
+using CellCounting.Models;
+using CellCounting.Services;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Win32;
+
+namespace CellCounting.ViewModels;
+
+public sealed partial class MainViewModel : ObservableObject
+{
+    [ObservableProperty] private LabelProject _project = new();
+    [ObservableProperty] private string? _projectPath;
+    [ObservableProperty] private string _status = "준비";
+    [ObservableProperty] private bool _isDirty;
+
+    public LabelingViewModel Labeling { get; }
+    public TrainingViewModel Training { get; }
+    public InferenceViewModel Inference { get; }
+
+    public string Title => $"CellCounting - {(ProjectPath is null ? "새 프로젝트" : Path.GetFileName(ProjectPath))}{(IsDirty ? " *" : "")}";
+
+    public MainViewModel()
+    {
+        Labeling = new LabelingViewModel(this);
+        Training = new TrainingViewModel(this);
+        Inference = new InferenceViewModel(this);
+        Labeling.LoadFromProject(Project);
+    }
+
+    partial void OnProjectPathChanged(string? value) => OnPropertyChanged(nameof(Title));
+    partial void OnIsDirtyChanged(bool value) => OnPropertyChanged(nameof(Title));
+
+    public void MarkDirty() => IsDirty = true;
+
+    [RelayCommand]
+    private void NewProject()
+    {
+        if (!ConfirmDiscard()) return;
+        Project = new LabelProject();
+        ProjectPath = null;
+        Labeling.LoadFromProject(Project);
+        IsDirty = false;
+        Status = "새 프로젝트";
+    }
+
+    [RelayCommand]
+    private void OpenProject()
+    {
+        if (!ConfirmDiscard()) return;
+        var dlg = new OpenFileDialog { Filter = "CellCounting 프로젝트 (*.json)|*.json", Title = "프로젝트 열기" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            Project = ProjectStore.Load(dlg.FileName);
+            ProjectPath = dlg.FileName;
+            Labeling.LoadFromProject(Project);
+            IsDirty = false;
+            Status = $"프로젝트 열기: {dlg.FileName} ({Project.Images.Count}장)";
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "열기 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+
+    [RelayCommand]
+    private void SaveProject()
+    {
+        if (ProjectPath is null) { SaveProjectAs(); return; }
+        SaveTo(ProjectPath);
+    }
+
+    [RelayCommand]
+    private void SaveProjectAs()
+    {
+        var dlg = new SaveFileDialog { Filter = "CellCounting 프로젝트 (*.json)|*.json", FileName = "project.json", Title = "프로젝트 저장" };
+        if (dlg.ShowDialog() != true) return;
+        SaveTo(dlg.FileName);
+    }
+
+    private void SaveTo(string path)
+    {
+        try
+        {
+            Labeling.FlushToProject(Project);
+            ProjectStore.Save(Project, path);
+            ProjectPath = path;
+            IsDirty = false;
+            Status = $"저장됨: {path}";
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "저장 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+
+    public bool ConfirmDiscard()
+    {
+        if (!IsDirty) return true;
+        var r = MessageBox.Show("저장하지 않은 변경이 있습니다. 저장할까요?", "CellCounting", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (r == MessageBoxResult.Cancel) return false;
+        if (r == MessageBoxResult.Yes) { SaveProject(); return !IsDirty; }
+        return true;
+    }
+}

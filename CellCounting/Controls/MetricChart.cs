@@ -1,0 +1,84 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace CellCounting.Controls;
+
+/// <summary>학습 곡선용 초경량 라인 차트. 외부 차트 라이브러리 의존 없음.</summary>
+public sealed class MetricChart : Canvas
+{
+    public static readonly DependencyProperty ValuesProperty =
+        DependencyProperty.Register(nameof(Values), typeof(ObservableCollection<double>), typeof(MetricChart),
+            new PropertyMetadata(null, OnValuesChanged));
+    public static readonly DependencyProperty StrokeProperty =
+        DependencyProperty.Register(nameof(Stroke), typeof(Brush), typeof(MetricChart), new PropertyMetadata(Brushes.DodgerBlue, (d, _) => ((MetricChart)d).Redraw()));
+    public static readonly DependencyProperty TitleProperty =
+        DependencyProperty.Register(nameof(Title), typeof(string), typeof(MetricChart), new PropertyMetadata("", (d, _) => ((MetricChart)d).Redraw()));
+
+    public ObservableCollection<double>? Values { get => (ObservableCollection<double>?)GetValue(ValuesProperty); set => SetValue(ValuesProperty, value); }
+    public Brush Stroke { get => (Brush)GetValue(StrokeProperty); set => SetValue(StrokeProperty, value); }
+    public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
+
+    public MetricChart()
+    {
+        ClipToBounds = true;
+        Background = new SolidColorBrush(Color.FromRgb(0x25, 0x25, 0x28));
+        SizeChanged += (_, _) => Redraw();
+    }
+
+    private static void OnValuesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var c = (MetricChart)d;
+        if (e.OldValue is INotifyCollectionChanged o) o.CollectionChanged -= c.OnCollectionChanged;
+        if (e.NewValue is INotifyCollectionChanged n) n.CollectionChanged += c.OnCollectionChanged;
+        c.Redraw();
+    }
+
+    private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => Redraw();
+
+    private void Redraw()
+    {
+        Children.Clear();
+        var w = ActualWidth; var h = ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        const double padL = 44, padR = 8, padT = 18, padB = 16;
+
+        Children.Add(Text(Title, 6, 2, Brushes.Gainsboro, 11));
+        var vals = Values;
+        if (vals is null || vals.Count == 0) { Children.Add(Text("데이터 없음", padL, h / 2, Brushes.Gray, 11)); return; }
+
+        var min = vals.Min(); var max = vals.Max();
+        if (Math.Abs(max - min) < 1e-9) { max = min + 1e-3; }
+        var pw = w - padL - padR; var ph = h - padT - padB;
+        double X(int i) => padL + (vals.Count == 1 ? pw / 2 : pw * i / (vals.Count - 1));
+        double Y(double v) => padT + ph * (1 - (v - min) / (max - min));
+
+        // 격자 및 축 라벨
+        for (var k = 0; k <= 4; k++)
+        {
+            var v = min + (max - min) * k / 4; var y = Y(v);
+            Children.Add(new Line { X1 = padL, X2 = w - padR, Y1 = y, Y2 = y, Stroke = Brushes.DimGray, StrokeThickness = 0.5 });
+            Children.Add(Text(v.ToString("G3", CultureInfo.InvariantCulture), 2, y - 7, Brushes.Gray, 10));
+        }
+        Children.Add(Text("1", padL, h - padB + 1, Brushes.Gray, 10));
+        Children.Add(Text(vals.Count.ToString(), w - padR - 20, h - padB + 1, Brushes.Gray, 10));
+
+        var poly = new Polyline { Stroke = Stroke, StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round };
+        for (var i = 0; i < vals.Count; i++) poly.Points.Add(new Point(X(i), Y(vals[i])));
+        Children.Add(poly);
+
+        var last = vals[^1];
+        Children.Add(Text(last.ToString("G4", CultureInfo.InvariantCulture), w - padR - 48, padT - 14, Stroke, 11));
+    }
+
+    private static TextBlock Text(string s, double x, double y, Brush b, double size)
+    {
+        var t = new TextBlock { Text = s, Foreground = b, FontSize = size };
+        SetLeft(t, x); SetTop(t, y);
+        return t;
+    }
+}

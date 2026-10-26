@@ -1,0 +1,74 @@
+<UserControl x:Class="CellCounting.Controls.AnnotationCanvas"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:CellCounting.Converters"
+             xmlns:models="clr-namespace:CellCounting.Models"
+             x:Name="Self"
+             Focusable="True"
+             Background="#1E1E1E">
+    <UserControl.Resources>
+        <conv:HexToBrushConverter x:Key="HexToBrush" />
+    </UserControl.Resources>
+
+    <ScrollViewer x:Name="Scroller"
+                  HorizontalScrollBarVisibility="Auto"
+                  VerticalScrollBarVisibility="Auto"
+                  PreviewMouseWheel="Scroller_PreviewMouseWheel">
+        <Grid x:Name="Root" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <Grid.LayoutTransform>
+                <ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1" />
+            </Grid.LayoutTransform>
+
+            <Image x:Name="Img" Stretch="Fill"
+                   RenderOptions.BitmapScalingMode="NearestNeighbor"
+                   Source="{Binding ImageSource, ElementName=Self}" />
+
+            <!-- 박스 레이어: 히트테스트는 Overlay 에서 수학적으로 처리하므로 꺼둔다 -->
+            <ItemsControl IsHitTestVisible="False"
+                          ItemsSource="{Binding Boxes, ElementName=Self}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <Canvas />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemContainerStyle>
+                    <Style TargetType="ContentPresenter">
+                        <Setter Property="Canvas.Left" Value="{Binding X}" />
+                        <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                    </Style>
+                </ItemsControl.ItemContainerStyle>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type models:BoxAnnotation}">
+                        <Rectangle Width="{Binding Width}" Height="{Binding Height}"
+                                   Stroke="{Binding ColorHex, Converter={StaticResource HexToBrush}}"
+                                   SnapsToDevicePixels="True">
+                            <Rectangle.Style>
+                                <Style TargetType="Rectangle">
+                                    <Setter Property="StrokeThickness" Value="{Binding StrokeThickness, ElementName=Self}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPredicted}" Value="True">
+                                            <Setter Property="StrokeDashArray" Value="3 2" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="StrokeThickness" Value="{Binding SelectedStrokeThickness, ElementName=Self}" />
+                                            <Setter Property="Fill" Value="#30FFFFFF" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Rectangle.Style>
+                        </Rectangle>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- 마우스 입력 레이어 -->
+            <Canvas x:Name="Overlay" Background="Transparent"
+                    MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
+                    MouseMove="Overlay_MouseMove"
+                    MouseLeftButtonUp="Overlay_MouseLeftButtonUp">
+                <Rectangle x:Name="Rubber" Visibility="Collapsed"
+                           Stroke="Cyan" StrokeDashArray="2 2" StrokeThickness="1" />
+            </Canvas>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

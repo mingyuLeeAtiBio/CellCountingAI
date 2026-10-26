@@ -1,0 +1,10 @@
+# PyTorch 는 GPU 에 맞는 인덱스에서 먼저 설치한다 (README 참고).
+# RTX 50xx(Blackwell) 는 CUDA 12.8 이상 빌드가 필요:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+ultralytics>=8.3.0
+onnx>=1.16
+onnxruntime>=1.18
+onnxslim
+numpy
+pillow
+pyyaml
