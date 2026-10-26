@@ -38,6 +38,8 @@ public sealed partial class InferenceViewModel : ObservableObject
     [ObservableProperty] private CountResult _result = new();
     [ObservableProperty] private double _inferenceMs;
     [ObservableProperty] private CountResult _aggregate = new();
+    /// <summary>마지막 프레임의 배율 설명(자동 보정 여부, 벽 간 px).</summary>
+    [ObservableProperty] private string _calibrationText = "";
 
     public ObservableCollection<BoxAnnotation> Detections { get; } = [];
     public ObservableCollection<FrameRow> Frames { get; } = [];
@@ -92,9 +94,9 @@ public sealed partial class InferenceViewModel : ObservableObject
 
     /// <summary>
     /// 전처리(ROI 크롭 + 배경 보정, 프로젝트 설정) → 검출(+선택적 2단계 분류). 백그라운드 스레드에서 호출 가능.
-    /// 반환 박스는 원본 프레임 좌표이며 Roi 는 실제로 검출한 영역(농도 환산의 프레임 면적)이다.
+    /// 반환 박스는 원본 프레임 좌표이며 Roi 는 실제로 검출한 영역(농도 환산의 프레임 면적), SpanPx 는 벽 간 거리(배율 자동 보정)다.
     /// </summary>
-    public (List<Detection> Dets, PixelRect Roi) RunPipeline(BitmapSource bitmap, PixelRect? storedRoi = null,
+    public (List<Detection> Dets, PixelRect Roi, int SpanPx) RunPipeline(BitmapSource bitmap, PixelRect? storedRoi = null,
         string? sampleKey = null, IReadOnlyList<string>? sampleFrames = null)
     {
         if (Detector is null) throw new InvalidOperationException("검출기가 로드되지 않았습니다.");
@@ -103,7 +105,17 @@ public sealed partial class InferenceViewModel : ObservableObject
         var pre = _main.Preprocess.Run(raw, storedRoi, sampleKey, sampleFrames);
         var dets = Detector.Detect(pre.Image);
         if (Classifier != null) dets = Classifier.Reclassify(pre.Image, dets);
-        return (PreprocessPipeline.FromRoi(dets, pre.Roi), pre.Roi);
+        return (PreprocessPipeline.FromRoi(dets, pre.Roi), pre.Roi, pre.ChannelSpanPx);
+    }
+
+    private void UpdateCalibrationText(int spanPx)
+    {
+        var um = CountingService.EffectiveMicronsPerPixel(Capture, spanPx);
+        CalibrationText = CountingService.IsAutoCalibrated(Capture, spanPx)
+            ? $"배율 {um:F4} µm/px (채널 높이 {Capture.ChannelHeightMicrons:F0} µm ÷ 벽 간 {spanPx} px 자동 보정)"
+            : Capture.ChannelHeightMicrons > 0
+                ? $"배율 {um:F4} µm/px (수동값. 벽을 찾지 못해 자동 보정 불가)"
+                : $"배율 {um:F4} µm/px (수동값. 채널 높이를 입력하면 자동 보정)";
     }
 
     [RelayCommand]
@@ -128,11 +140,12 @@ public sealed partial class InferenceViewModel : ObservableObject
         {
             var bmp = CurrentBitmap;
             var sw = Stopwatch.StartNew();
-            var (dets, roi) = await Task.Run(() => RunPipeline(bmp));
+            var (dets, roi, span) = await Task.Run(() => RunPipeline(bmp));
             sw.Stop();
             InferenceMs = sw.Elapsed.TotalMilliseconds;
             ShowDetections(dets);
-            Result = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height);
+            Result = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height, span);
+            UpdateCalibrationText(span);
             _main.Status = $"검출 {dets.Count}개, {InferenceMs:F0} ms";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "추론 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
@@ -159,9 +172,10 @@ public sealed partial class InferenceViewModel : ObservableObject
             {
                 var bmp = ImageUtils.LoadBitmap(f);
                 var sw = Stopwatch.StartNew();
-                var (dets, roi) = await Task.Run(() => RunPipeline(bmp, null, folderKey, files));
+                var (dets, roi, span) = await Task.Run(() => RunPipeline(bmp, null, folderKey, files));
                 sw.Stop();
-                var r = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height);
+                var r = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height, span);
+                UpdateCalibrationText(span);
                 results.Add(r);
                 Frames.Add(new FrameRow(Path.GetFileName(f), r.Live, r.Dead, r.Other, r.Viability, r.ConcentrationPerMl, sw.Elapsed.TotalMilliseconds));
                 _main.Status = $"{Frames.Count}/{files.Count} 처리 중...";

@@ -35,7 +35,10 @@ if (args.Length > 0 && args[0] == "preprocess")
         CellDiameterPx = int.Parse(Opt("--diameter") ?? "20", inv),
         CandidateSensitivity = double.Parse(Opt("--k") ?? "4", inv),
         ContrastGain = double.Parse(Opt("--contrast") ?? "1", inv),
+        DeadBlueRatioDelta = double.Parse(Opt("--dead-blue") ?? "0.04", inv),
+        DeadRedDrop = double.Parse(Opt("--dead-red") ?? "0.10", inv),
     };
+    if (Opt("--margin") is null) settings.RoiMarginPx = new PreprocessSettings().RoiMarginPx;
     var pipe = new PreprocessPipeline(settings);
     var raw = ImageUtils.ToBgr24(ImageUtils.LoadBitmap(src));
     var sw0 = Stopwatch.StartNew();
@@ -43,7 +46,8 @@ if (args.Length > 0 && args[0] == "preprocess")
     var pre = pipe.Run(raw, null, bgFrames != null ? "cli" : null, bgFrames);
     var preMs = sw0.Elapsed.TotalMilliseconds;
     var names = LabelClass.DefaultTrypanBlue();
-    var cands = Preprocessor.FindCandidates(pre.Image, settings.CellDiameterPx, settings.CandidateSensitivity);
+    var cands = Preprocessor.FindCandidates(pre.Image, settings.CellDiameterPx, settings.CandidateSensitivity,
+        deadBlueRatioDelta: settings.DeadBlueRatioDelta, deadRedDrop: settings.DeadRedDrop);
     sw0.Stop();
     var shown = Preprocessor.EnhanceContrast(pre.Image, settings.ContrastGain);
     ImageUtils.SavePng(Preprocessor.DrawBoxes(shown, cands, id =>
@@ -55,6 +59,7 @@ if (args.Length > 0 && args[0] == "preprocess")
     {
         input = new { width = raw.Width, height = raw.Height },
         roi = new { x = pre.Roi.X, y = pre.Roi.Y, width = pre.Roi.Width, height = pre.Roi.Height },
+        channel_span_px = pre.ChannelSpanPx, roi_margin_px = settings.RoiMarginPx,
         background = settings.Background.ToString(), background_corrected = pre.BackgroundCorrected,
         preprocess_ms = Math.Round(preMs, 1), total_ms = Math.Round(sw0.Elapsed.TotalMilliseconds, 1),
         candidates = cands.Count,
@@ -78,6 +83,7 @@ var iou = float.Parse(Opt("--iou") ?? "0.5", inv);
 var cap = new CaptureSettings
 {
     MicronsPerPixel = double.Parse(Opt("--um-per-px") ?? "0.5", inv),
+    ChannelHeightMicrons = double.Parse(Opt("--channel-um") ?? "0", inv),   // >0 이면 벽 간 px 로 µm/px 자동 보정
     ChamberDepthMicrons = double.Parse(Opt("--depth-um") ?? "100", inv),
     DilutionFactor = double.Parse(Opt("--dilution") ?? "1", inv),
 };
@@ -101,12 +107,15 @@ foreach (var f in files)
     if (cls != null) dets = cls.Reclassify(buf, dets);
     dets = PreprocessPipeline.FromRoi(dets, pre.Roi);
     sw.Stop();
-    var r = CountingService.Count(dets, classes, cap, buf.Width, buf.Height);
+    var r = CountingService.Count(dets, classes, cap, buf.Width, buf.Height, pre.ChannelSpanPx);
     results.Add(r);
     frames.Add(new
     {
         file = Path.GetFileName(f), width = raw.Width, height = raw.Height,
         roi = new[] { pre.Roi.X, pre.Roi.Y, pre.Roi.Width, pre.Roi.Height },
+        channel_span_px = pre.ChannelSpanPx,
+        um_per_px = Math.Round(CountingService.EffectiveMicronsPerPixel(cap, pre.ChannelSpanPx), 5),
+        auto_calibrated = CountingService.IsAutoCalibrated(cap, pre.ChannelSpanPx),
         ms = Math.Round(sw.Elapsed.TotalMilliseconds, 1),
         detections = dets.Count,
         per_class = dets.GroupBy(d => d.ClassId).OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(), g => g.Count()),

@@ -18,7 +18,13 @@ public sealed class CaptureSettings
     /// <summary>정지 프레임(StopFlow) 또는 연속 영상(Continuous). 연속 영상은 추적기 필요.</summary>
     public CaptureMode Mode { get; set; } = CaptureMode.StopFlow;
     public bool Stained { get; set; } = true;
+    /// <summary>수동 배율. <see cref="ChannelHeightMicrons"/> 가 0 보다 크고 채널 벽이 검출되면 자동 보정값이 이 값을 대신한다.</summary>
     public double MicronsPerPixel { get; set; } = 0.5;
+    /// <summary>
+    /// 플로우 셀 채널의 설계 높이(µm, 벽 안쪽 거리). 0 이면 자동 보정 끔.
+    /// 검출된 벽 사이 픽셀 거리로 나누면 프레임마다 µm/px 가 나오므로 광학계가 바뀌어도 농도 환산이 맞는다.
+    /// </summary>
+    public double ChannelHeightMicrons { get; set; } = 0;
     public double ChamberDepthMicrons { get; set; } = 100;
     public double DilutionFactor { get; set; } = 2.0;
 }

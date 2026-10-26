@@ -65,21 +65,12 @@ public sealed class OnnxDetector : IDisposable
         return Nms(all, NmsIoU);
     }
 
+    /// <summary>학습 내보내기(<see cref="Tiling"/>)와 같은 격자: 마지막 타일을 끝에 정렬해 모든 타일이 입력 크기와 같다.</summary>
     private IEnumerable<(int x, int y, int w, int h)> Tiles(int w, int h)
     {
         var s = _inputSize;
         if (DisableTiling || (w <= s && h <= s)) { yield return (0, 0, w, h); yield break; }
-        var step = Math.Max(1, (int)(s * (1 - TileOverlap)));
-        for (var y = 0; y < h; y += step)
-        {
-            for (var x = 0; x < w; x += step)
-            {
-                var tw = Math.Min(s, w - x); var th = Math.Min(s, h - y);
-                yield return (x, y, tw, th);
-                if (x + s >= w) break;
-            }
-            if (y + s >= h) break;
-        }
+        foreach (var t in Tiling.Grid(w, h, s, TileOverlap)) yield return (t.X, t.Y, t.Width, t.Height);
     }
 
     private List<Detection> RunTile(ImageUtils.RgbBuffer img, int tx, int ty, int tw, int th)

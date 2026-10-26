@@ -16,16 +16,25 @@ public sealed class PreprocessPipeline
 
     public PreprocessPipeline(PreprocessSettings settings) { Settings = settings; }
 
-    public sealed record Result(RgbBuffer Image, PixelRect Roi, bool BackgroundCorrected);
+    /// <summary><see cref="ChannelSpanPx"/> 는 검출된 벽 안쪽 거리(px). 0 이면 벽을 못 찾았거나 자동 ROI 가 꺼진 것으로, 배율 자동 보정을 쓸 수 없다.</summary>
+    public sealed record Result(RgbBuffer Image, PixelRect Roi, bool BackgroundCorrected, int ChannelSpanPx = 0);
 
     public void ClearCache() { lock (_lock) _medianCache.Clear(); }
 
     /// <summary>전처리가 꺼져 있거나 자동 ROI 가 꺼져 있으면 전체 영역. 아니면 벽을 검출한다.</summary>
-    public PixelRect ResolveRoi(RgbBuffer raw, PixelRect? stored)
+    public PixelRect ResolveRoi(RgbBuffer raw, PixelRect? stored) => ResolveChannel(raw, stored).Roi;
+
+    /// <summary>
+    /// ROI 와 채널 폭(px)을 함께 돌려준다. 저장된 ROI 가 있으면 크롭에는 그것을 쓰되,
+    /// 채널 폭은 배율 보정을 위해 항상 현재 프레임에서 다시 측정한다(프로파일 계산은 수 ms).
+    /// </summary>
+    public (PixelRect Roi, int SpanPx) ResolveChannel(RgbBuffer raw, PixelRect? stored)
     {
-        if (!Settings.Enabled || !Settings.AutoRoi) return PixelRect.Full(raw.Width, raw.Height);
-        if (stored is { } r && !r.IsEmpty && r.Right <= raw.Width && r.Bottom <= raw.Height) return r;
-        return Preprocessor.DetectChannelRoi(raw, Settings.RoiMarginPx);
+        if (!Settings.Enabled || !Settings.AutoRoi) return (PixelRect.Full(raw.Width, raw.Height), 0);
+        var det = Preprocessor.DetectChannel(raw, Settings.RoiMarginPx);
+        var span = det.Found ? det.SpanPx : 0;
+        if (stored is { } r && !r.IsEmpty && r.Right <= raw.Width && r.Bottom <= raw.Height) return (r, span);
+        return (det.Roi, span);
     }
 
     /// <summary>
@@ -34,23 +43,23 @@ public sealed class PreprocessPipeline
     /// </summary>
     public Result Run(RgbBuffer raw, PixelRect? storedRoi, string? sampleKey = null, IReadOnlyList<string>? sampleFrames = null)
     {
-        var roi = ResolveRoi(raw, storedRoi);
-        if (!Settings.Enabled) return new Result(raw, roi, false);
+        var (roi, span) = ResolveChannel(raw, storedRoi);
+        if (!Settings.Enabled) return new Result(raw, roi, false, span);
 
         var cropped = Crop(raw, roi.X, roi.Y, roi.Width, roi.Height);
         switch (Settings.Background)
         {
             case BackgroundMode.FlatField:
-                return new Result(Preprocessor.Correct(cropped, Preprocessor.EstimateBackgroundFlat(cropped, Settings.CellDiameterPx)), roi, true);
+                return new Result(Preprocessor.Correct(cropped, Preprocessor.EstimateBackgroundFlat(cropped, Settings.CellDiameterPx)), roi, true, span);
             case BackgroundMode.SampleMedian:
             {
                 var bg = sampleKey != null && sampleFrames != null ? GetSampleBackground(sampleKey, sampleFrames, raw.Width, raw.Height) : null;
                 if (bg is null)
-                    return new Result(Preprocessor.Correct(cropped, Preprocessor.EstimateBackgroundFlat(cropped, Settings.CellDiameterPx)), roi, true);
-                return new Result(Preprocessor.Correct(cropped, bg, roi.X, roi.Y), roi, true);
+                    return new Result(Preprocessor.Correct(cropped, Preprocessor.EstimateBackgroundFlat(cropped, Settings.CellDiameterPx)), roi, true, span);
+                return new Result(Preprocessor.Correct(cropped, bg, roi.X, roi.Y), roi, true, span);
             }
             default:
-                return new Result(cropped, roi, false);
+                return new Result(cropped, roi, false, span);
         }
     }
 

@@ -16,31 +16,40 @@ public static class Preprocessor
 {
     // ---------- 1. 채널 ROI ----------
 
+    /// <summary>채널 검출 결과. <see cref="SpanPx"/> 는 여백을 빼기 전 벽 안쪽 거리(배율 자동 보정에 쓴다). 못 찾으면 Found=false, Roi=전체.</summary>
+    public readonly record struct ChannelDetection(PixelRect Roi, int SpanPx, bool Found, bool Horizontal);
+
     /// <summary>
     /// 행(또는 열) 평균 밝기 프로파일에서 가장 어두운 두 띠(채널 벽)를 찾는다.
     /// 벽 2개를 못 찾으면 이미지 전체를 돌려준다. margin 은 벽 안쪽에서 추가로 들여오는 픽셀 수.
     /// </summary>
-    public static PixelRect DetectChannelRoi(RgbBuffer img, int margin)
+    public static PixelRect DetectChannelRoi(RgbBuffer img, int margin) => DetectChannel(img, margin).Roi;
+
+    /// <summary>
+    /// 채널 벽을 찾고, 벽 그림자가 채널 내부 밝기에 도달한 지점(안쪽 가장자리)을 기준으로 여백을 적용한다.
+    /// 반환된 SpanPx 는 안쪽 가장자리 사이 거리로, 채널 설계 높이(µm)로 나누면 µm/px 가 된다.
+    /// </summary>
+    public static ChannelDetection DetectChannel(RgbBuffer img, int margin)
     {
         var lum = Luminance(img);
         var byRow = DetectWalls(RowProfile(lum, img.Width, img.Height), img.Height);
         var byCol = DetectWalls(ColProfile(lum, img.Width, img.Height), img.Width);
 
-        PixelRect roi;
+        PixelRect roi; int span; bool horizontal;
         if (byRow.found && (!byCol.found || byRow.contrast >= byCol.contrast))
-            roi = new PixelRect(0, byRow.start, img.Width, byRow.end - byRow.start);
+        { roi = new PixelRect(0, byRow.start, img.Width, byRow.end - byRow.start); span = byRow.end - byRow.start; horizontal = true; }
         else if (byCol.found)
-            roi = new PixelRect(byCol.start, 0, byCol.end - byCol.start, img.Height);
+        { roi = new PixelRect(byCol.start, 0, byCol.end - byCol.start, img.Height); span = byCol.end - byCol.start; horizontal = false; }
         else
-            return PixelRect.Full(img.Width, img.Height);
+            return new ChannelDetection(PixelRect.Full(img.Width, img.Height), 0, false, true);
 
         var m = Math.Max(0, margin);
         var x = roi.X + (roi.Width == img.Width ? 0 : m);
         var y = roi.Y + (roi.Height == img.Height ? 0 : m);
         var w = roi.Width - (roi.Width == img.Width ? 0 : 2 * m);
         var h = roi.Height - (roi.Height == img.Height ? 0 : 2 * m);
-        if (w < 8 || h < 8) return PixelRect.Full(img.Width, img.Height);
-        return new PixelRect(x, y, w, h);
+        if (w < 8 || h < 8) return new ChannelDetection(PixelRect.Full(img.Width, img.Height), 0, false, horizontal);
+        return new ChannelDetection(new PixelRect(x, y, w, h), span, true, horizontal);
     }
 
     /// <summary>프로파일에서 어두운 띠(연속 구간)를 찾아 질량이 큰 두 개를 벽으로 삼는다.</summary>
@@ -210,27 +219,48 @@ public static class Preprocessor
     /// 배경 보정된 이미지에서 밝기 편차가 큰 블롭을 찾아 후보 박스를 만든다.
     /// 분류 규칙(제안일 뿐이다):
     ///   크기 &lt; 0.6×지름 → debris, &gt; 1.8×지름 → cluster,
-    ///   그 외 중심이 배경보다 어두우면 dead(트리판블루 염색), 아니면 live(밝은 중심 + 어두운 테두리).
+    ///   그 외는 색으로 판정한다. 트리판블루에 염색된 죽은 세포는 파란 색소가 세포질을 채워
+    ///   중심의 파랑 비율 B/(R+G) 이 배경보다 높고 R 채널(염료 흡수 피크 ≈600nm)이 크게 떨어진다.
+    ///   산 세포는 어두운 테두리와 회색 중심이라 배경보다 어둡지만 파랑 비율은 배경 이하다.
+    ///   deadBlueRatioDelta ≤ 0 이면 예전 밝기 규칙(중심이 어두우면 dead)으로 되돌아간다.
     /// </summary>
     public static List<Detection> FindCandidates(RgbBuffer img, int cellDiameterPx, double sensitivity,
-        int liveClass = 0, int deadClass = 1, int clusterClass = 2, int debrisClass = 3)
+        int liveClass = 0, int deadClass = 1, int clusterClass = 2, int debrisClass = 3,
+        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10)
     {
         var w = img.Width; var h = img.Height;
         var d = Math.Max(6, cellDiameterPx);
         var lum = Luminance(img);
+        var useColor = deadBlueRatioDelta > 0;
 
         // 잔차 = 밝기 - 국소 배경. 보정이 안 된 이미지에서도 동작하도록 넓은 블러로 국소 배경을 잡되,
         // 세포 자체가 평균을 끌어내리지 않도록 1차 잔차가 큰 픽셀을 뺀 가중 평균(normalized convolution)으로 다시 구한다.
         var local = Blur(lum, w, h, d * 2, passes: 2);
         var res = new float[lum.Length];
         for (var i = 0; i < res.Length; i++) res[i] = lum[i] - local[i];
+        float[] wgt, den;
         {
             var (_, mad0) = MedianMad(res);
             var cut = 3f * Math.Max(0.5f, 1.4826f * mad0);
-            var wgt = new float[lum.Length]; var wl = new float[lum.Length];
+            wgt = new float[lum.Length]; var wl = new float[lum.Length];
             for (var i = 0; i < lum.Length; i++) { var keep = Math.Abs(res[i]) < cut ? 1f : 0f; wgt[i] = keep; wl[i] = lum[i] * keep; }
-            var num = Blur(wl, w, h, d * 2, passes: 2); var den = Blur(wgt, w, h, d * 2, passes: 2);
+            var num = Blur(wl, w, h, d * 2, passes: 2); den = Blur(wgt, w, h, d * 2, passes: 2);
             for (var i = 0; i < res.Length; i++) res[i] = lum[i] - (den[i] > 0.05f ? num[i] / den[i] : local[i]);
+        }
+
+        // 색 규칙용 채널별 국소 배경(같은 가중 평균). BGR 순서.
+        float[][]? bgChan = null;
+        if (useColor)
+        {
+            bgChan = new float[3][];
+            for (var c = 0; c < 3; c++)
+            {
+                var plane = new float[lum.Length]; var wplane = new float[lum.Length];
+                for (var i = 0; i < lum.Length; i++) { var v = img.Data[i * 3 + c]; plane[i] = v; wplane[i] = v * wgt[i]; }
+                var num = Blur(wplane, w, h, d * 2, passes: 2); var fallback = Blur(plane, w, h, d * 2, passes: 2);
+                for (var i = 0; i < lum.Length; i++) num[i] = den[i] > 0.05f ? num[i] / den[i] : fallback[i];
+                bgChan[c] = num;
+            }
         }
 
         var abs = new float[res.Length];
@@ -281,11 +311,28 @@ public static class Preprocessor
             int cls;
             if (side < d * 0.6) cls = debrisClass;
             else if (side > d * 1.8) cls = clusterClass;
+            else if (bgChan != null)
+            {
+                // 색 규칙(기본): 중심(한 변의 1/5 반경)의 파랑 비율 B/(R+G) 과 R 채널을 국소 배경과 비교한다.
+                // 실제 샘플 측정: 산 세포 Δ비율 −0.08~+0.03 / 죽은 세포 +0.06~+0.24, 죽은 세포 R 감소 16~44%.
+                var cx = (x1 + x2) / 2; var cy = (y1 + y2) / 2; var r = Math.Max(1, side / 5);
+                float cB = 0, cG = 0, cR = 0, bB = 0, bG = 0, bR = 0; var n = 0;
+                for (var yy = Math.Max(0, cy - r); yy <= Math.Min(h - 1, cy + r); yy++)
+                    for (var xx = Math.Max(0, cx - r); xx <= Math.Min(w - 1, cx + r); xx++)
+                    {
+                        var p = yy * w + xx; n++;
+                        cB += img.Data[p * 3]; cG += img.Data[p * 3 + 1]; cR += img.Data[p * 3 + 2];
+                        bB += bgChan[0][p]; bG += bgChan[1][p]; bR += bgChan[2][p];
+                    }
+                var ratioC = cB / Math.Max(1f, cR + cG); var ratioB = bB / Math.Max(1f, bR + bG);
+                var redDrop = (bR - cR) / Math.Max(1f, bR);
+                cls = n > 0 && ratioC - ratioB > deadBlueRatioDelta && redDrop > deadRedDrop ? deadClass : liveClass;
+            }
             else
             {
+                // 밝기 규칙(색 규칙을 끈 경우, 예: 무염색/단색 영상):
                 // 살아있는 세포(명시야): 어두운 테두리 + 상대적으로 밝은 중심. 트리판블루 사체: 테두리와 중심이 모두 어둡다.
-                // 중심(반지름 0.2×변)과 고리(0.3~0.5×변)의 잔차 평균을 비교해, 중심이 고리 대비 배경 쪽으로 충분히 회복되면 live.
-                // 박스가 세포보다 넓을 수 있으므로 고정 반지름 대신 1px 폭 동심원의 잔차 프로파일에서 가장 어두운 고리를 찾는다.
+                // 중심과 가장 어두운 동심원 고리의 잔차를 비교해, 중심이 고리 대비 배경 쪽으로 충분히 회복되면 live.
                 var cx = (x1 + x2) / 2.0; var cy = (y1 + y2) / 2.0;
                 var maxR = Math.Max(2, side / 2);
                 var sum = new float[maxR + 1]; var cnt = new int[maxR + 1];

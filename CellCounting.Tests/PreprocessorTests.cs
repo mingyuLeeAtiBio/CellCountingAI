@@ -149,6 +149,7 @@ public class PreprocessorTests
     {
         var dir = TestImages.TempDir();
         var p = new LabelProject();
+        p.Preprocess.RoiMarginPx = 12;   // 기본 여백(28)이 바뀌어도 이 테스트의 기대값은 12px 기준
         var path = Path.Combine(dir, "s0", "f0.png");
         ImageUtils.SavePng(MakeFrame(Cells), path);
         var item = new ImageItem { Path = path, Width = W, Height = H, SampleId = "s0", Split = "train" };

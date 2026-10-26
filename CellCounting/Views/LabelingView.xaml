@@ -172,6 +172,24 @@
                 <Slider Minimum="1" Maximum="5" Value="{Binding Pre.ContrastGain}" TickFrequency="0.5" IsSnapToTickEnabled="True"
                         ToolTip="표시 전용. 학습/추론 이미지에는 적용되지 않습니다." />
             </DockPanel>
+            <TextBlock Margin="0,6,0,2" FontWeight="SemiBold">후보 생/사 색 규칙</TextBlock>
+            <DockPanel Margin="0,2">
+                <TextBlock Text="파랑 비율 Δ" VerticalAlignment="Center" Width="80" ToolTip="중심 B/(R+G) 이 배경보다 이 값 이상 높아야 dead. 0 이면 밝기 규칙." />
+                <TextBox Text="{Binding Pre.DeadBlueRatioDelta, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
+            <DockPanel Margin="0,2">
+                <TextBlock Text="R 감소율" VerticalAlignment="Center" Width="80" ToolTip="중심 R 채널이 배경보다 이 비율 이상 어두워야 dead (0.10 = 10%)." />
+                <TextBox Text="{Binding Pre.DeadRedDrop, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
+            <TextBlock Margin="0,6,0,2" FontWeight="SemiBold">내보내기 타일</TextBlock>
+            <DockPanel Margin="0,2">
+                <TextBlock Text="타일 px" VerticalAlignment="Center" Width="80" ToolTip="0 이면 타일링 없음. 세포가 작으므로 프레임을 축소하지 말고 원본 해상도 타일로 학습하세요." />
+                <TextBox Text="{Binding Pre.TileSizePx, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
+            <DockPanel Margin="0,2">
+                <TextBlock Text="겹침" VerticalAlignment="Center" Width="80" />
+                <TextBox Text="{Binding Pre.TileOverlap, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
             <TextBlock Margin="0,6,0,2" FontWeight="Bold">후보 박스 (C)</TextBlock>
             <DockPanel Margin="0,2">
                 <TextBlock Text="세포 지름 px" VerticalAlignment="Center" Width="80" />

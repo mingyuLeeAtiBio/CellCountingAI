@@ -133,7 +133,13 @@ public sealed partial class LabelingViewModel : ObservableObject
                 RerenderContrastOnly();
                 return;
             case nameof(PreprocessSettings.CandidateSensitivity):
+            case nameof(PreprocessSettings.DeadBlueRatioDelta):
+            case nameof(PreprocessSettings.DeadRedDrop):
                 return;   // 후보 박스 제안 시에만 쓰인다
+            case nameof(PreprocessSettings.TileSizePx):
+            case nameof(PreprocessSettings.TileOverlap):
+            case nameof(PreprocessSettings.TileMinBoxVisible):
+                return;   // 내보내기 시에만 쓰인다
             case nameof(PreprocessSettings.RoiMarginPx):
                 foreach (var i in Images) i.Roi = null;   // 여백이 바뀌면 모든 ROI 를 다시 검출
                 break;
@@ -224,12 +230,13 @@ public sealed partial class LabelingViewModel : ObservableObject
         var img = CurrentImage; var src = _corrected; var roi = _currentRoi;
         if (img is null || src is null) return;
         var d = Pre.CellDiameterPx; var k = Pre.CandidateSensitivity;
+        var blueDelta = Pre.DeadBlueRatioDelta; var redDrop = Pre.DeadRedDrop;
         var ids = ClassIds();
         IsBusy = true;
         try
         {
             var dets = await Task.Run(() => PreprocessPipeline.FromRoi(
-                Preprocessor.FindCandidates(src, d, k, ids.live, ids.dead, ids.cluster, ids.debris), roi));
+                Preprocessor.FindCandidates(src, d, k, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop), roi));
             if (CurrentImage != img) return;
             foreach (var b in img.Boxes.Where(b => b.IsPredicted).ToList()) img.Boxes.Remove(b);
             AddPredicted(img, dets);
@@ -409,7 +416,7 @@ public sealed partial class LabelingViewModel : ObservableObject
         {
             var img = CurrentImage; var bmp = ImageUtils.FromBgr24(_raw);
             var (key, frames) = SampleFramesOf(img);
-            var (dets, _) = await Task.Run(() => _main.Inference.RunPipeline(bmp, img.Roi, key, frames));
+            var (dets, _, _) = await Task.Run(() => _main.Inference.RunPipeline(bmp, img.Roi, key, frames));
             AddPredicted(img, dets);
             _main.Status = $"자동 라벨: {dets.Count}개 제안 (점선). 확인 후 '예측 확정'을 누르세요.";
         }
@@ -433,6 +440,9 @@ public sealed partial class LabelingViewModel : ObservableObject
             var project = _main.Project; var outDir = dlg.FolderName; var valFrac = _main.Training.Config.ValFraction;
             var pipeline = _main.Preprocess; var pre = Pre;
             var frameMap = Images.ToDictionary(i => i, SampleFramesOf);
+            var tiles = pre.TileSizePx > 0 ? new YoloExporter.TileOptions(pre.TileSizePx, pre.TileOverlap, pre.TileMinBoxVisible) : null;
+            if (tiles != null && _main.Training.Config.ImageSize != tiles.Size)
+                _main.Training.Config.ImageSize = tiles.Size;   // 학습 imgsz 를 타일 크기에 맞춰 축소가 일어나지 않게 한다
             var s = await Task.Run(() => YoloExporter.Export(project, outDir, valFrac, transform: img =>
             {
                 if (!pre.Enabled) return new YoloExporter.ExportImage(null, PixelRect.Full(img.Width, img.Height));
@@ -442,12 +452,13 @@ public sealed partial class LabelingViewModel : ObservableObject
                 if (pre.AutoRoi && img.Roi is null) img.Roi = r.Roi;
                 var full = r.Roi.Width == raw.Width && r.Roi.Height == raw.Height;
                 return full && !r.BackgroundCorrected ? new YoloExporter.ExportImage(null, r.Roi) : new YoloExporter.ExportImage(r.Image, r.Roi);
-            }));
+            }, tiles: tiles));
             _main.Training.DatasetYaml = s.DataYaml;
             _main.MarkDirty(); // split 이 기록됨
             var warn = s.SplitBySample ? "" : "\n\n주의: 샘플 ID 가 없어 이미지 단위로 분할했습니다. 같은 샘플의 프레임이 train/val 에 섞이면 성능이 과대평가됩니다. 폴더 단위로 이미지를 추가하면 폴더명이 샘플 ID 가 됩니다.";
             var preNote = pre.Enabled ? "\n\n전처리(ROI 크롭 + 배경 보정) 적용본을 PNG 로 저장했고 라벨은 ROI 기준으로 변환했습니다. 추론 탭도 같은 전처리를 거칩니다." : "";
-            MessageBox.Show($"train {s.TrainImages}장/{s.TrainBoxes}박스, val {s.ValImages}장/{s.ValBoxes}박스\n{s.DataYaml}{preNote}{warn}", "내보내기 완료");
+            var tileNote = s.TileSize > 0 ? $"\n\n원본 {s.SourceImages}장을 {s.TileSize}px 타일(겹침 {pre.TileOverlap:P0})로 잘라 저장했습니다. 학습 입력 크기를 {s.TileSize} 로 맞췄습니다." : "";
+            MessageBox.Show($"train {s.TrainImages}장/{s.TrainBoxes}박스, val {s.ValImages}장/{s.ValBoxes}박스\n{s.DataYaml}{tileNote}{preNote}{warn}", "내보내기 완료");
             _main.Status = $"YOLO 데이터셋 내보냄: {dlg.FolderName}";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "내보내기 실패", MessageBoxButton.OK, MessageBoxImage.Error); }

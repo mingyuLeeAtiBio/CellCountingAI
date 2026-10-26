@@ -66,9 +66,13 @@
                             <TextBox Text="{Binding Capture.ChamberDepthMicrons}" />
                             <TextBlock Style="{StaticResource Label}">희석 배수</TextBlock>
                             <TextBox Text="{Binding Capture.DilutionFactor}" />
+                            <TextBlock Style="{StaticResource Label}" ToolTip="채널 벽 안쪽 설계 높이. 0 이면 수동 µm/pixel 사용.">채널 높이 (µm)</TextBlock>
+                            <TextBox Text="{Binding Capture.ChannelHeightMicrons}" ToolTip="0 보다 크면 검출된 벽 간 픽셀 거리로 µm/pixel 을 프레임마다 자동 보정합니다." />
                         </UniformGrid>
+                        <TextBlock Text="{Binding CalibrationText}" Foreground="LightGreen" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
                         <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
-                            농도 = (live+dead) / 프레임 부피(µL) × 1000 × 희석배수. 프레임 부피 = 가로µm × 세로µm × 깊이µm × 1e-9.
+                            농도 = (live+dead) / ROI 부피(µL) × 1000 × 희석배수. ROI 부피 = 가로µm × 세로µm × 깊이µm × 1e-9.
+                            채널 높이를 입력하면 µm/pixel = 채널 높이 ÷ 벽 간 거리(px) 로 자동 계산됩니다.
                         </TextBlock>
                     </StackPanel>
                 </GroupBox>
