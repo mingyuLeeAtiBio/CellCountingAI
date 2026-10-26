@@ -24,6 +24,7 @@ public partial class MainWindow : Window
         string? Opt(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
         try
         {
+            if (Opt("--project") is { } p && System.IO.File.Exists(p)) _vm.OpenProjectFrom(p);
             if (Opt("--model") is { } m)
             {
                 _vm.Inference.DetectorPath = m;

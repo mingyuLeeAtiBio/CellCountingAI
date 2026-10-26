@@ -56,13 +56,18 @@ public sealed partial class MainViewModel : ObservableObject
         if (!ConfirmDiscard()) return;
         var dlg = new OpenFileDialog { Filter = "CellCounting 프로젝트 (*.json)|*.json", Title = "프로젝트 열기" };
         if (dlg.ShowDialog() != true) return;
+        OpenProjectFrom(dlg.FileName);
+    }
+
+    public void OpenProjectFrom(string path)
+    {
         try
         {
-            Project = ProjectStore.Load(dlg.FileName);
-            ProjectPath = dlg.FileName;
+            Project = ProjectStore.Load(path);
+            ProjectPath = path;
             Labeling.LoadFromProject(Project);
             IsDirty = false;
-            Status = $"프로젝트 열기: {dlg.FileName} ({Project.Images.Count}장)";
+            Status = $"프로젝트 열기: {path} ({Project.Images.Count}장)";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "열기 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
