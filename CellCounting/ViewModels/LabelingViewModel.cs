@@ -38,6 +38,15 @@ public sealed partial class LabelingViewModel : ObservableObject
 
     public BackgroundMode[] BackgroundModes { get; } = Enum.GetValues<BackgroundMode>();
 
+    /// <summary>현재 이미지의 박스를 클래스별로 나눈 라이브 뷰(하단 갤러리 스트립). 이미지나 클래스가 바뀌면 다시 만든다.</summary>
+    public ObservableCollection<ClassBin> GalleryBins { get; } = [];
+
+    /// <summary>갤러리 썸네일 더블클릭 → 뷰가 캔버스를 그 박스로 이동/확대한다.</summary>
+    public event EventHandler<BoxAnnotation>? BoxActivated;
+
+    private sealed record ClassChange(BoxAnnotation Box, int ClassId, string ColorHex, bool IsPredicted);
+    private readonly Stack<List<ClassChange>> _undo = new();
+
     public int LabeledCount => Images.Count(i => i.Boxes.Count > 0 || i.IsDone);
     public int TotalBoxes => Images.Sum(i => i.Boxes.Count);
 
@@ -63,7 +72,74 @@ public sealed partial class LabelingViewModel : ObservableObject
         foreach (var c in p.Classes.OrderBy(c => c.Id)) Classes.Add(c);
         SelectedClass = Classes.FirstOrDefault();
         if (!ReferenceEquals(Pre, p.Preprocess)) { UnhookSettings(Pre); Pre = p.Preprocess; HookSettings(Pre); }
+        _undo.Clear();
         CurrentImage = Images.FirstOrDefault();
+        RebuildBins();   // CurrentImage 가 바뀌지 않았어도 클래스 목록이 바뀌었을 수 있다
+    }
+
+    // ---------- 갤러리 스트립 ----------
+
+    private ClassBinSet? _binSet;
+
+    private void RebuildBins()
+    {
+        _binSet?.Dispose(); _binSet = null;
+        GalleryBins.Clear();
+        if (CurrentImage is null) return;
+        _binSet = new ClassBinSet(Classes, CurrentImage.Boxes);
+        foreach (var b in _binSet.Bins) GalleryBins.Add(b);
+    }
+
+    /// <summary>현재 표시 비트맵 기준으로 박스 썸네일을 (다시) 만든다.</summary>
+    private void RefreshThumbnails(IEnumerable<BoxAnnotation> boxes)
+    {
+        var bmp = CurrentBitmap; var off = ViewOffset;
+        foreach (var b in boxes) b.Thumbnail = bmp is null ? null : BoxThumbnailer.Make(bmp, off, b);
+    }
+
+    partial void OnCurrentImageChanged(ImageItem? oldValue, ImageItem? newValue)
+    {
+        if (oldValue != null) foreach (var b in oldValue.Boxes) b.Thumbnail = null;   // 썸네일은 현재 이미지 것만 유지
+        RebuildBins();
+    }
+
+    private bool CanUndo() => _undo.Count > 0;
+
+    /// <summary>드롭 대상 클래스로 박스들의 클래스를 바꾼다(미확정 예측은 확정됨). Ctrl+Z 로 되돌릴 수 있다.</summary>
+    [RelayCommand]
+    private void ChangeClass(BoxDropArgs? args)
+    {
+        if (args is null || args.Target is not LabelClass cls || args.Boxes.Count == 0) return;
+        var changes = new List<ClassChange>();
+        foreach (var b in args.Boxes)
+        {
+            if (b.ClassId == cls.Id && !b.IsPredicted) continue;
+            changes.Add(new ClassChange(b, b.ClassId, b.ColorHex, b.IsPredicted));
+            b.ClassId = cls.Id; b.ColorHex = cls.ColorHex; b.IsPredicted = false;
+        }
+        if (changes.Count == 0) return;
+        _undo.Push(changes); UndoCommand.NotifyCanExecuteChanged();
+        _main.MarkDirty(); UpdateSummary();
+        _main.Status = $"{changes.Count}개 박스 → {cls.Name}";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUndo))]
+    private void Undo()
+    {
+        if (_undo.Count == 0) return;
+        var changes = _undo.Pop(); UndoCommand.NotifyCanExecuteChanged();
+        foreach (var c in changes) { c.Box.ClassId = c.ClassId; c.Box.ColorHex = c.ColorHex; c.Box.IsPredicted = c.IsPredicted; }
+        _main.MarkDirty(); UpdateSummary();
+        _main.Status = $"클래스 변경 {changes.Count}개 되돌림";
+    }
+
+    /// <summary>갤러리 썸네일 더블클릭: 선택하고 캔버스를 그 박스로 이동.</summary>
+    [RelayCommand]
+    private void ActivateBox(BoxAnnotation? box)
+    {
+        if (box is null) return;
+        SelectedBox = box;
+        BoxActivated?.Invoke(this, box);
     }
 
     public void FlushToProject(LabelProject p)
@@ -83,6 +159,8 @@ public sealed partial class LabelingViewModel : ObservableObject
         _main.MarkDirty();
         UpdateSummary();
         NotifyCounts();
+        if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems != null && ReferenceEquals(s, CurrentImage?.Boxes))
+            RefreshThumbnails(e.NewItems.OfType<BoxAnnotation>());
     }
 
     private void NotifyCounts()
@@ -182,6 +260,7 @@ public sealed partial class LabelingViewModel : ObservableObject
             _corrected = res.Image; _currentRoi = res.Roi;
             CurrentBitmap = view;
             ViewOffset = new Point(res.Roi.X, res.Roi.Y);
+            RefreshThumbnails(img.Boxes);
             var full = res.Roi.X == 0 && res.Roi.Y == 0 && res.Roi.Width == raw.Width && res.Roi.Height == raw.Height;
             RoiText = !settings.Enabled ? "전처리 꺼짐(원본)"
                 : (full ? "ROI: 전체" : $"ROI: {res.Roi}") + (res.BackgroundCorrected ? $" | 배경 {settings.Background}" : " | 배경 보정 없음");
@@ -197,7 +276,9 @@ public sealed partial class LabelingViewModel : ObservableObject
         var ver = _renderVersion;
         Task.Run(() => ImageUtils.FromBgr24(Preprocessor.EnhanceContrast(c, gain))).ContinueWith(t =>
         {
-            if (t.IsCompletedSuccessfully && ver == _renderVersion) CurrentBitmap = t.Result;
+            if (!t.IsCompletedSuccessfully || ver != _renderVersion) return;
+            CurrentBitmap = t.Result;
+            if (CurrentImage != null) RefreshThumbnails(CurrentImage.Boxes);
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
@@ -346,12 +427,8 @@ public sealed partial class LabelingViewModel : ObservableObject
         var cls = Classes.FirstOrDefault(c => c.Id == id);
         if (cls is null) return;
         SelectedClass = cls;
-        // 선택된 박스가 있으면 그 박스의 클래스를 바꾼다
-        if (SelectedBox != null)
-        {
-            SelectedBox.ClassId = cls.Id; SelectedBox.ColorHex = cls.ColorHex; SelectedBox.IsPredicted = false;
-            _main.MarkDirty(); UpdateSummary();
-        }
+        // 선택된 박스가 있으면 그 박스의 클래스를 바꾼다(되돌리기 가능)
+        if (SelectedBox != null) ChangeClass(new BoxDropArgs([SelectedBox], cls));
     }
 
     [RelayCommand]

@@ -109,6 +109,17 @@ public partial class AnnotationCanvas : UserControl
         Zoom = Math.Min(vw / ImageSource.PixelWidth, vh / ImageSource.PixelHeight) * 0.98;
     }
 
+    /// <summary>원본 좌표의 점이 뷰포트 중앙에 오도록 스크롤한다. zoom 을 주면 먼저 배율을 바꾼다.</summary>
+    public void CenterOn(double imgX, double imgY, double? zoom = null)
+    {
+        if (ImageSource is null) return;
+        if (zoom is { } z) Zoom = z;
+        Scroller.UpdateLayout();
+        var dx = (imgX - ViewOffset.X) * Zoom; var dy = (imgY - ViewOffset.Y) * Zoom;
+        Scroller.ScrollToHorizontalOffset(dx - Scroller.ViewportWidth / 2);
+        Scroller.ScrollToVerticalOffset(dy - Scroller.ViewportHeight / 2);
+    }
+
     private void Scroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;

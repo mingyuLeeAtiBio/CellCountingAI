@@ -20,6 +20,7 @@
         <KeyBinding Key="P" Command="{Binding AutoLabelCommand}" />
         <KeyBinding Key="Enter" Command="{Binding AcceptPredictedCommand}" />
         <KeyBinding Key="C" Command="{Binding ProposeCandidatesCommand}" />
+        <KeyBinding Modifiers="Ctrl" Key="Z" Command="{Binding UndoCommand}" />
     </UserControl.InputBindings>
 
     <Grid>
@@ -87,13 +88,27 @@
                 <Separator />
                 <TextBlock Text="드래그: 박스 생성 | 클릭: 선택 | 1~5: 클래스 | Ctrl+휠: 확대" Foreground="Gray" />
             </StatusBar>
-            <ctrl:AnnotationCanvas x:Name="Canvas"
-                                   ImageSource="{Binding CurrentBitmap}"
-                                   Boxes="{Binding CurrentImage.Boxes}"
-                                   SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
-                                   CurrentClass="{Binding SelectedClass}"
-                                   ViewOffset="{Binding ViewOffset}"
-                                   Zoom="{Binding Zoom, Mode=TwoWay}" />
+            <!-- 캔버스(위) + 클래스별 갤러리 스트립(아래), 가운데 스플리터로 높이 조절 -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" MinHeight="120" />
+                    <RowDefinition Height="4" />
+                    <RowDefinition Height="170" MinHeight="70" />
+                </Grid.RowDefinitions>
+                <ctrl:AnnotationCanvas x:Name="Canvas" Grid.Row="0"
+                                       ImageSource="{Binding CurrentBitmap}"
+                                       Boxes="{Binding CurrentImage.Boxes}"
+                                       SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
+                                       CurrentClass="{Binding SelectedClass}"
+                                       ViewOffset="{Binding ViewOffset}"
+                                       Zoom="{Binding Zoom, Mode=TwoWay}" />
+                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#444" />
+                <ctrl:ClassGalleryStrip Grid.Row="2"
+                                        Bins="{Binding GalleryBins}"
+                                        SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
+                                        DropCommand="{Binding ChangeClassCommand}"
+                                        ActivateCommand="{Binding ActivateBoxCommand}" />
+            </Grid>
         </DockPanel>
         <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="#444" />
 
