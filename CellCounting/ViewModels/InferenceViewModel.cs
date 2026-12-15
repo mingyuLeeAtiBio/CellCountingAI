@@ -42,6 +42,8 @@ public sealed partial class InferenceViewModel : ObservableObject
     [ObservableProperty] private string _imagePath = "";
     [ObservableProperty] private BitmapSource? _currentBitmap;
     [ObservableProperty] private BoxAnnotation? _selectedBox;
+    [ObservableProperty] private BitmapSource? _selectedPreview;
+    [ObservableProperty] private string _selectedInfo = "";
     [ObservableProperty] private double _zoom = 1.0;
     [ObservableProperty] private CountResult _result = new();
     [ObservableProperty] private double _inferenceMs;
@@ -131,6 +133,7 @@ public sealed partial class InferenceViewModel : ObservableObject
 
     private void UpdateCalibrationText(int spanPx)
     {
+        _lastSpanPx = spanPx;
         PostFilterText = _lastFilterNote;
         var um = CountingService.EffectiveMicronsPerPixel(Capture, spanPx);
         CalibrationText = CountingService.IsAutoCalibrated(Capture, spanPx)
@@ -146,7 +149,7 @@ public sealed partial class InferenceViewModel : ObservableObject
         var dlg = new OpenFileDialog { Filter = "이미지|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff", Title = "추론할 이미지" };
         if (dlg.ShowDialog() != true) return;
         ImagePath = dlg.FileName;
-        try { CurrentBitmap = ImageUtils.LoadBitmap(ImagePath); Detections.Clear(); Result = new CountResult(); }
+        try { CurrentBitmap = ImageUtils.LoadBitmap(ImagePath); SelectedBox = null; Detections.Clear(); Result = new CountResult(); }
         catch (Exception ex) { MessageBox.Show(ex.Message, "이미지 로드 실패"); }
     }
 
@@ -226,13 +229,35 @@ public sealed partial class InferenceViewModel : ObservableObject
 
     private void ShowDetections(List<Detection> dets)
     {
+        SelectedBox = null;
         Detections.Clear();
         var colors = Classes.ToDictionary(c => c.Id, c => c.ColorHex);
-        foreach (var d in dets)
-            Detections.Add(new BoxAnnotation
+        var bmp = CurrentBitmap;
+        // 목록은 위→아래, 왼쪽→오른쪽 순서(화면에서 찾기 쉽게)
+        foreach (var d in dets.OrderBy(d => (int)(d.Y1 / 64)).ThenBy(d => d.X1))
+        {
+            var box = new BoxAnnotation
             {
                 X = d.X1, Y = d.Y1, Width = d.Width, Height = d.Height,
                 ClassId = d.ClassId, ColorHex = colors.GetValueOrDefault(d.ClassId, "#FFFFFF"), Confidence = d.Score,
-            });
+            };
+            if (bmp != null) box.Thumbnail = BoxThumbnailer.Make(bmp, new Point(0, 0), box, ListThumbnailPx);
+            Detections.Add(box);
+        }
     }
+
+    private const int ListThumbnailPx = 56;
+    private const int PreviewPx = 320;
+
+    /// <summary>클릭한 박스의 확대 이미지(주변 여유 100% 포함)와 설명. 캔버스·검출 목록 어느 쪽에서 선택해도 갱신된다.</summary>
+    partial void OnSelectedBoxChanged(BoxAnnotation? value)
+    {
+        if (value is null || CurrentBitmap is null) { SelectedPreview = null; SelectedInfo = ""; return; }
+        SelectedPreview = BoxThumbnailer.Make(CurrentBitmap, new Point(0, 0), value, PreviewPx, margin: 1.0);
+        var name = Classes.FirstOrDefault(c => c.Id == value.ClassId)?.Name ?? $"class {value.ClassId}";
+        var um = CountingService.EffectiveMicronsPerPixel(Capture, _lastSpanPx);
+        SelectedInfo = $"{name}  신뢰도 {value.Confidence:F2}\n크기 {value.Width:F0}×{value.Height:F0} px (약 {Math.Max(value.Width, value.Height) * um:F1} µm)\n위치 ({value.CenterX:F0}, {value.CenterY:F0})";
+    }
+
+    private int _lastSpanPx;
 }

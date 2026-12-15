@@ -28,6 +28,8 @@
             <ColumnDefinition Width="360" />
             <ColumnDefinition Width="8" />
             <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="4" />
+            <ColumnDefinition Width="340" MinWidth="180" />
         </Grid.ColumnDefinitions>
 
         <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
@@ -136,11 +138,79 @@
                 <Separator />
                 <TextBlock Text="{Binding Detections.Count, StringFormat='검출 {0}개'}" />
             </StatusBar>
-            <ctrl:AnnotationCanvas ImageSource="{Binding CurrentBitmap}"
+            <ctrl:AnnotationCanvas x:Name="Canvas" ImageSource="{Binding CurrentBitmap}"
                                    Boxes="{Binding Detections}"
                                    SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
                                    Zoom="{Binding Zoom, Mode=TwoWay}"
                                    IsReadOnly="True" />
         </DockPanel>
+
+        <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="#444" />
+
+        <!-- 우: 클릭한 박스 확대 이미지(위) + 검출 목록(아래) -->
+        <Grid Grid.Column="4" Background="#1E1E1E">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="300" MinHeight="120" />
+                <RowDefinition Height="4" />
+                <RowDefinition Height="*" MinHeight="100" />
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="6">
+                <TextBlock DockPanel.Dock="Top" FontWeight="Bold" Foreground="Gainsboro" Margin="0,0,0,4">선택한 박스</TextBlock>
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding SelectedInfo}" Foreground="Gainsboro" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
+                <Border BorderThickness="3" Background="#141414"
+                        BorderBrush="{Binding SelectedBox.ColorHex, Converter={StaticResource HexToBrush}, FallbackValue=#3C3C3C, TargetNullValue=#3C3C3C}">
+                    <Grid>
+                        <Image Source="{Binding SelectedPreview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        <TextBlock Text="이미지나 아래 목록에서 박스를 클릭하세요" Foreground="Gray" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" TextAlignment="Center" Margin="12"
+                                   Visibility="{Binding SelectedBox, Converter={StaticResource NullToVis}, ConverterParameter=invert}" />
+                    </Grid>
+                </Border>
+            </DockPanel>
+
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#444" />
+
+            <DockPanel Grid.Row="2" Margin="6">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <TextBlock DockPanel.Dock="Right" Foreground="Gray" FontSize="11" VerticalAlignment="Center" Text="테두리 색 = 종류 · 더블클릭: 이미지에서 확대" />
+                    <TextBlock FontWeight="Bold" Foreground="Gainsboro" Text="{Binding Detections.Count, StringFormat='검출 목록 ({0})'}" />
+                </DockPanel>
+                <ListBox x:Name="DetList" ItemsSource="{Binding Detections}" SelectedItem="{Binding SelectedBox, Mode=TwoWay}"
+                         Background="#141414" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.IsVirtualizing="False"
+                         SelectionChanged="DetList_SelectionChanged" MouseDoubleClick="DetList_MouseDoubleClick">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="Margin" Value="0" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <!-- 바깥 테두리: 선택 표시(흰색), 안쪽 테두리: 종류 색 -->
+                            <Border x:Name="Sel" Padding="2" Background="Transparent">
+                                <Border Width="62" Height="62" BorderThickness="3" Background="#2A2A2A"
+                                        BorderBrush="{Binding ColorHex, Converter={StaticResource HexToBrush}}"
+                                        ToolTip="{Binding Confidence, StringFormat='신뢰도 {0:F2}'}">
+                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                </Border>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                    <Setter TargetName="Sel" Property="Background" Value="White" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Grid>
     </Grid>
 </UserControl>
