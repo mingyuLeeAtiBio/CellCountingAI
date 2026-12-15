@@ -117,7 +117,9 @@
                             <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">생존율</TextBlock><TextBlock Style="{StaticResource Big}" Text="{Binding Aggregate.Viability, Converter={StaticResource Percent}}" /></StackPanel>
                             <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">cells/mL</TextBlock><TextBlock Style="{StaticResource Big}" FontSize="16" Text="{Binding Aggregate.ConcentrationPerMl, Converter={StaticResource Sci}}" /></StackPanel>
                         </UniformGrid>
-                        <DataGrid ItemsSource="{Binding Frames}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220" Margin="0,6,0,0" FontSize="11">
+                        <DataGrid ItemsSource="{Binding Frames}" SelectedItem="{Binding SelectedFrame, Mode=TwoWay}" SelectionMode="Single" SelectionUnit="FullRow"
+                                  AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220" Margin="0,6,0,0" FontSize="11"
+                                  ToolTip="행을 클릭하면 그 프레임과 검출 결과를 표시합니다. 위/아래 화살표로 넘길 수 있습니다.">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="파일" Binding="{Binding File}" Width="*" />
                                 <DataGridTextColumn Header="Live" Binding="{Binding Live}" />

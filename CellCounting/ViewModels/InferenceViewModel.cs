@@ -57,7 +57,35 @@ public sealed partial class InferenceViewModel : ObservableObject
     public CaptureSettings Capture => _main.Project.Capture;
     public IReadOnlyList<LabelClass> Classes => _main.Labeling.Classes;
 
-    public sealed record FrameRow(string File, int Live, int Dead, int Other, double Viability, double ConcentrationPerMl, double Ms);
+    public sealed record FrameRow(string File, int Live, int Dead, int Other, double Viability, double ConcentrationPerMl, double Ms)
+    {
+        /// <summary>프레임 전체 경로와 일괄 추론 때의 검출 결과. 행을 선택하면 다시 추론하지 않고 이 값을 그대로 보여 준다(표의 숫자와 화면이 항상 일치).</summary>
+        public string Path { get; init; } = "";
+        public IReadOnlyList<Detection> Detections { get; init; } = [];
+        public CountResult? Count { get; init; }
+        public int SpanPx { get; init; }
+        public string FilterNote { get; init; } = "";
+    }
+
+    /// <summary>일괄 결과 표에서 선택한 행. 선택하면 그 프레임과 검출 박스를 화면에 표시한다.</summary>
+    [ObservableProperty] private FrameRow? _selectedFrame;
+
+    partial void OnSelectedFrameChanged(FrameRow? value)
+    {
+        if (value is null || string.IsNullOrEmpty(value.Path)) return;
+        try
+        {
+            ImagePath = value.Path;
+            CurrentBitmap = ImageUtils.LoadBitmap(value.Path);
+            ShowDetections(value.Detections.ToList());
+            if (value.Count != null) Result = value.Count;
+            InferenceMs = value.Ms;
+            _lastFilterNote = value.FilterNote;
+            UpdateCalibrationText(value.SpanPx);
+            _main.Status = $"{value.File}: 검출 {value.Detections.Count}개 (일괄 추론 결과)";
+        }
+        catch (Exception ex) { _main.Status = $"프레임 표시 실패: {ex.Message}"; }
+    }
 
     public InferenceViewModel(MainViewModel main)
     {
@@ -183,16 +211,23 @@ public sealed partial class InferenceViewModel : ObservableObject
         if (Detector is null) { MessageBox.Show("모델을 먼저 불러오세요."); return; }
         var dlg = new OpenFolderDialog { Title = "프레임 폴더 선택 (모든 이미지에 대해 카운트)" };
         if (dlg.ShowDialog() != true) return;
-        var files = Directory.EnumerateFiles(dlg.FolderName)
+        await RunFolderAsync(dlg.FolderName);
+    }
+
+    /// <summary>폴더의 모든 이미지를 추론해 일괄 결과 표를 채운다(시작 인수 --dir 에서도 호출).</summary>
+    public async Task RunFolderAsync(string folder)
+    {
+        if (Detector is null) { MessageBox.Show("모델을 먼저 불러오세요."); return; }
+        var files = Directory.EnumerateFiles(folder)
             .Where(f => ImageExts.Contains(Path.GetExtension(f).ToLowerInvariant()))
             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
         if (files.Count == 0) { MessageBox.Show("이미지가 없습니다."); return; }
 
-        IsBusy = true; Frames.Clear();
+        IsBusy = true; SelectedFrame = null; Frames.Clear();
         try
         {
             var results = new List<CountResult>();
-            var folderKey = dlg.FolderName;   // SampleMedian 모드: 폴더의 프레임들로 배경 중앙값
+            var folderKey = folder;   // SampleMedian 모드: 폴더의 프레임들로 배경 중앙값
             foreach (var f in files)
             {
                 var bmp = ImageUtils.LoadBitmap(f);
@@ -202,10 +237,12 @@ public sealed partial class InferenceViewModel : ObservableObject
                 var r = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height, span);
                 UpdateCalibrationText(span);
                 results.Add(r);
-                Frames.Add(new FrameRow(Path.GetFileName(f), r.Live, r.Dead, r.Other, r.Viability, r.ConcentrationPerMl, sw.Elapsed.TotalMilliseconds));
+                Frames.Add(new FrameRow(Path.GetFileName(f), r.Live, r.Dead, r.Other, r.Viability, r.ConcentrationPerMl, sw.Elapsed.TotalMilliseconds)
+                { Path = f, Detections = dets, Count = r, SpanPx = span, FilterNote = _lastFilterNote });
                 _main.Status = $"{Frames.Count}/{files.Count} 처리 중...";
             }
             Aggregate = CountingService.Aggregate(results);
+            SelectedFrame = Frames.FirstOrDefault();   // 완료되면 첫 프레임을 바로 보여 준다
             _main.Status = $"{files.Count}프레임 완료: 생존율 {Aggregate.Viability:P1}, 농도 {Aggregate.ConcentrationPerMl:0.00E+00} cells/mL";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "일괄 추론 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
