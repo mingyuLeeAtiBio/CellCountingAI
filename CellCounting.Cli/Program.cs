@@ -91,6 +91,10 @@ var classes = LabelClass.DefaultTrypanBlue();
 var prePipe = new PreprocessPipeline(new PreprocessSettings { Enabled = Flag("--preprocess") });
 
 using var det = new OnnxDetector(model, preferGpu: !Flag("--cpu")) { ConfThreshold = conf, NmsIoU = iou, DisableTiling = Flag("--no-tile") };
+// 후처리: --contain <0~1> 포함 관계 중복 제거(기본 0.6, 0 = 끔), --size-filter <auto|px> 크기 필터(기준 = 세포 박스 중앙값 또는 지정 px)
+det.NmsContainment = float.Parse(Opt("--contain") ?? "0.6", inv);
+det.ContainmentGroup = DetectionFilters.ContainmentGroups(classes);
+var sizeRef = Opt("--size-filter") is { } sf ? (sf == "auto" ? 0.0 : double.Parse(sf, inv)) : (double?)null;
 using var cls = Opt("--classifier") is { } cp ? new OnnxPatchClassifier(cp) : null;
 
 var files = image != null ? [image] : ListImages(dir ?? throw new ArgumentException("--image 또는 --dir 필요"));
@@ -104,6 +108,8 @@ foreach (var f in files)
     var pre = prePipe.Run(raw, null);
     var buf = pre.Image;
     var dets = det.Detect(buf);
+    DetectionFilters.SizeFilterResult? sizeRes = null;
+    if (sizeRef is { } sr) { sizeRes = DetectionFilters.BySize(dets, classes, sr); dets = sizeRes.Kept; }
     if (cls != null) dets = cls.Reclassify(buf, dets);
     dets = PreprocessPipeline.FromRoi(dets, pre.Roi);
     sw.Stop();
@@ -118,9 +124,10 @@ foreach (var f in files)
         auto_calibrated = CountingService.IsAutoCalibrated(cap, pre.ChannelSpanPx),
         ms = Math.Round(sw.Elapsed.TotalMilliseconds, 1),
         detections = dets.Count,
+        size_filter = sizeRes is null ? null : new { reference_px = Math.Round(sizeRes.ReferencePx, 1), removed = sizeRes.Removed, auto = sizeRes.Auto },
         per_class = dets.GroupBy(d => d.ClassId).OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(), g => g.Count()),
         live = r.Live, dead = r.Dead, other = r.Other, viability = Math.Round(r.Viability, 4), concentration_per_ml = r.ConcentrationPerMl,
-        boxes = image != null ? dets.Take(50).Select(d => new[] { d.X1, d.Y1, d.X2, d.Y2, d.Score, d.ClassId }).ToList() : null,
+        boxes = image != null ? dets.Take(500).Select(d => new[] { d.X1, d.Y1, d.X2, d.Y2, d.Score, d.ClassId }).ToList() : null,
     });
 }
 var agg = CountingService.Aggregate(results);

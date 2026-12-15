@@ -25,6 +25,16 @@ public sealed class OnnxDetector : IDisposable
 
     public float ConfThreshold { get; set; } = 0.25f;
     public float NmsIoU { get; set; } = 0.5f;
+    /// <summary>
+    /// 포함 관계 중복 제거 임계값. 두 박스가 겹친 면적이 작은 박스 면적의 이 비율을 넘으면 점수 낮은 쪽을 지운다.
+    /// 한 세포에 꽉 끼는 박스와 넉넉한 박스가 함께 나오거나(IoU 는 낮음), 타일 경계에서 잘린 박스가 온전한 박스 안에 들어가는 경우를 잡는다.
+    /// 0 이하이면 끈다.
+    /// </summary>
+    public float NmsContainment { get; set; } = 0.6f;
+    /// <summary>포함 관계 판정을 적용할 최대 면적비(큰 박스/작은 박스). 이보다 크게 차이 나면 중복이 아니라 다른 물체로 본다.</summary>
+    public float ContainmentMaxAreaRatio { get; set; } = 6f;
+    /// <summary>클래스 Id → 포함 관계 그룹. 같은 그룹끼리만 포함 관계로 지운다(예: live/dead 는 한 그룹, cluster 는 별도). null 이면 모두 같은 그룹.</summary>
+    public Func<int, int>? ContainmentGroup { get; set; }
     /// <summary>타일 겹침 비율. 0.2 = 20%.</summary>
     public float TileOverlap { get; set; } = 0.2f;
     /// <summary>true 면 입력이 InputSize 보다 커도 타일링하지 않고 전체를 축소한다.</summary>
@@ -62,7 +72,7 @@ public sealed class OnnxDetector : IDisposable
         var all = new List<Detection>();
         foreach (var (tx, ty, tw, th) in Tiles(img.Width, img.Height))
             all.AddRange(RunTile(img, tx, ty, tw, th));
-        return Nms(all, NmsIoU);
+        return Nms(all, NmsIoU, NmsContainment, ContainmentMaxAreaRatio, ContainmentGroup);
     }
 
     /// <summary>학습 내보내기(<see cref="Tiling"/>)와 같은 격자: 마지막 타일을 끝에 정렬해 모든 타일이 입력 크기와 같다.</summary>
@@ -147,8 +157,12 @@ public sealed class OnnxDetector : IDisposable
         return Nms(list, NmsIoU);
     }
 
-    /// <summary>클래스 무관(agnostic) NMS. 같은 세포에 live/dead 박스가 겹치면 점수 높은 쪽만 남긴다.</summary>
-    public static List<Detection> Nms(List<Detection> dets, float iouThr)
+    /// <summary>
+    /// 클래스 무관(agnostic) NMS. 같은 세포에 live/dead 박스가 겹치면 점수 높은 쪽만 남긴다.
+    /// containThr > 0 이면 IoU 가 낮아도 한 박스가 다른 박스에 대부분 포함될 때(겹침 / 작은 박스 면적 > containThr) 중복으로 본다.
+    /// 단, 면적비가 maxAreaRatio 를 넘거나 group 이 다르면 포함 관계로는 지우지 않는다(큰 응집체 박스가 안의 세포를 지우지 않도록).
+    /// </summary>
+    public static List<Detection> Nms(List<Detection> dets, float iouThr, float containThr = 0f, float maxAreaRatio = 6f, Func<int, int>? group = null)
     {
         var sorted = dets.OrderByDescending(d => d.Score).ToList();
         var keep = new List<Detection>();
@@ -156,11 +170,28 @@ public sealed class OnnxDetector : IDisposable
         for (var i = 0; i < sorted.Count; i++)
         {
             if (removed[i]) continue;
-            keep.Add(sorted[i]);
+            var a = sorted[i];
+            keep.Add(a);
             for (var j = i + 1; j < sorted.Count; j++)
-                if (!removed[j] && sorted[i].IoU(sorted[j]) > iouThr) removed[j] = true;
+            {
+                if (removed[j]) continue;
+                var b = sorted[j];
+                if (a.IoU(b) > iouThr) { removed[j] = true; continue; }
+                if (containThr <= 0) continue;
+                if (group != null && group(a.ClassId) != group(b.ClassId)) continue;
+                float small = Math.Min(a.Area, b.Area), large = Math.Max(a.Area, b.Area);
+                if (small <= 0 || large > maxAreaRatio * small) continue;
+                if (Intersection(a, b) > containThr * small) removed[j] = true;
+            }
         }
         return keep;
+    }
+
+    private static float Intersection(in Detection a, in Detection b)
+    {
+        var ix = Math.Max(0, Math.Min(a.X2, b.X2) - Math.Max(a.X1, b.X1));
+        var iy = Math.Max(0, Math.Min(a.Y2, b.Y2) - Math.Max(a.Y1, b.Y1));
+        return ix * iy;
     }
 
     public void Dispose() => _session.Dispose();

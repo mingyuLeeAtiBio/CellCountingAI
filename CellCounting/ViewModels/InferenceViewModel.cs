@@ -27,6 +27,14 @@ public sealed partial class InferenceViewModel : ObservableObject
     [ObservableProperty] private bool _preferGpu = true;
     [ObservableProperty] private float _confThreshold = 0.25f;
     [ObservableProperty] private float _nmsIoU = 0.5f;
+    /// <summary>포함 관계 중복 제거 임계값(겹침 / 작은 박스 면적). 0 이면 끔.</summary>
+    [ObservableProperty] private float _nmsContainment = 0.6f;
+    /// <summary>크기 필터 사용 여부.</summary>
+    [ObservableProperty] private bool _sizeFilterEnabled = true;
+    /// <summary>크기 필터의 기준 박스 크기(px). 0 이면 프레임의 세포 박스 중앙값으로 자동 결정.</summary>
+    [ObservableProperty] private double _sizeReferencePx;
+    /// <summary>마지막 추론의 후처리 요약(크기 필터 기준과 제거 수).</summary>
+    [ObservableProperty] private string _postFilterText = "";
     [ObservableProperty] private string _modelInfo = "모델 없음";
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCurrentCommand), nameof(RunFolderCommand))]
     private bool _isBusy;
@@ -101,15 +109,29 @@ public sealed partial class InferenceViewModel : ObservableObject
     {
         if (Detector is null) throw new InvalidOperationException("검출기가 로드되지 않았습니다.");
         Detector.ConfThreshold = ConfThreshold; Detector.NmsIoU = NmsIoU;
+        Detector.NmsContainment = NmsContainment;
+        Detector.ContainmentGroup = DetectionFilters.ContainmentGroups(Classes);
         var raw = ImageUtils.ToBgr24(bitmap);
         var pre = _main.Preprocess.Run(raw, storedRoi, sampleKey, sampleFrames);
         var dets = Detector.Detect(pre.Image);
+        var note = "";
+        if (SizeFilterEnabled)
+        {
+            var f = DetectionFilters.BySize(dets, Classes, SizeReferencePx);
+            dets = f.Kept;
+            note = f.ReferencePx <= 0 ? "크기 필터: 세포 검출이 적어 적용 안 함"
+                : $"크기 필터: 기준 {f.ReferencePx:F0}px ({(f.Auto ? "자동" : "수동")}), {f.Removed}개 제거";
+        }
+        _lastFilterNote = note;
         if (Classifier != null) dets = Classifier.Reclassify(pre.Image, dets);
         return (PreprocessPipeline.FromRoi(dets, pre.Roi), pre.Roi, pre.ChannelSpanPx);
     }
 
+    private volatile string _lastFilterNote = "";
+
     private void UpdateCalibrationText(int spanPx)
     {
+        PostFilterText = _lastFilterNote;
         var um = CountingService.EffectiveMicronsPerPixel(Capture, spanPx);
         CalibrationText = CountingService.IsAutoCalibrated(Capture, spanPx)
             ? $"배율 {um:F4} µm/px (채널 높이 {Capture.ChannelHeightMicrons:F0} µm ÷ 벽 간 {spanPx} px 자동 보정)"

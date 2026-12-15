@@ -50,7 +50,14 @@
                             <TextBox Text="{Binding ConfThreshold}" />
                             <TextBlock Style="{StaticResource Label}">NMS IoU</TextBlock>
                             <TextBox Text="{Binding NmsIoU}" />
+                            <TextBlock Style="{StaticResource Label}" ToolTip="겹친 면적이 작은 박스 면적의 이 비율을 넘으면 중복으로 보고 점수 낮은 쪽을 지웁니다. 0 이면 끔.">포함 중복 제거</TextBlock>
+                            <TextBox Text="{Binding NmsContainment}" />
+                            <TextBlock Style="{StaticResource Label}" ToolTip="크기 필터의 기준이 되는 세포 박스 크기. 0 이면 프레임의 세포 박스 중앙값을 자동으로 씁니다.">기준 박스 px (0=자동)</TextBlock>
+                            <TextBox Text="{Binding SizeReferencePx}" />
                         </UniformGrid>
+                        <CheckBox IsChecked="{Binding SizeFilterEnabled}" Content="크기 필터 (세포 0.5~2배, 기타 4배 이내)" Margin="0,4,0,0"
+                                  ToolTip="박스의 긴 변이 기준 크기 대비 이 범위를 벗어나면 버립니다. 배경에 생기는 거대한 오검출 박스를 막습니다." />
+                        <TextBlock Text="{Binding PostFilterText}" Foreground="LightGreen" FontSize="11" TextWrapping="Wrap" />
                         <CheckBox IsChecked="{Binding PreferGpu}" Content="GPU(DirectML) 우선" Margin="0,4" />
                         <Button Content="모델 불러오기" Command="{Binding LoadModelsCommand}" Padding="6" />
                         <TextBlock Text="{Binding ModelInfo}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
