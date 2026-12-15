@@ -87,4 +87,31 @@ public class CandidateSplitTests
         Assert.False(info.AutoSize);
         Assert.Equal(26, info.CellSizePx);
     }
+
+    [Fact]
+    public void MinMaxSize_LimitsCandidates_ByShownBoxSize()
+    {
+        // 세포(박스 약 33px) 8개 + 작은 점(약 19px) 2개 + 큰 얼룩(약 70px) 1개
+        var img = MakeFrame(Singles);
+        void Blob(int cx, int cy, int r)
+        {
+            for (var dy = -r; dy <= r; dy++)
+                for (var dx = -r; dx <= r; dx++)
+                    if (dx * dx + dy * dy <= r * r) { var o = ((cy + dy) * W + cx + dx) * 3; img.Data[o] = 70; img.Data[o + 1] = 55; img.Data[o + 2] = 50; }
+        }
+        Blob(450, 250, 6); Blob(700, 250, 6); Blob(820, 420, 32);
+
+        static double Side(Detection d) => Math.Max(d.Width, d.Height);
+        var all = Preprocessor.FindCandidates(img, 26, 4.0);
+        Assert.True(all.Any(d => Side(d) < 24) && all.Any(d => Side(d) > 60), "sizes: " + string.Join(",", all.Select(d => Side(d).ToString("F0"))));
+
+        var limited = Preprocessor.FindCandidates(img, 26, 4.0, minSizePx: 24, maxSizePx: 50);
+        Assert.All(limited, d => Assert.InRange(Side(d), 24, 50));
+        Assert.Equal(Singles.Length, limited.Count);                 // 세포 8개만 남는다
+        foreach (var (x, y) in Singles) Assert.True(BoxAt(limited, x, y).HasValue, $"세포 ({x},{y}) 는 남아야 한다");
+
+        // 한쪽만 지정할 수도 있다
+        Assert.DoesNotContain(Preprocessor.FindCandidates(img, 26, 4.0, minSizePx: 24), d => Side(d) < 24);
+        Assert.DoesNotContain(Preprocessor.FindCandidates(img, 26, 4.0, maxSizePx: 50), d => Side(d) > 50);
+    }
 }

@@ -258,9 +258,17 @@
                 <Slider Minimum="2" Maximum="10" Value="{Binding Pre.CandidateSensitivity}" TickFrequency="0.5" IsSnapToTickEnabled="True"
                         ToolTip="잡음 대비 몇 배를 넘어야 세포로 볼지. 낮을수록 많이(잡음 포함) 찾습니다." />
             </DockPanel>
+            <DockPanel Margin="0,2">
+                <TextBlock Text="최소 크기 px" VerticalAlignment="Center" Width="80" ToolTip="박스 긴 변이 이보다 작은 후보는 제안하지 않습니다. 0 = 자동. 오른쪽 '선택 박스'의 크기 표시를 참고하세요." />
+                <TextBox Text="{Binding Pre.CandidateMinSizePx, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
+            <DockPanel Margin="0,2">
+                <TextBlock Text="최대 크기 px" VerticalAlignment="Center" Width="80" ToolTip="박스 긴 변이 이보다 큰 후보는 제안하지 않습니다. 0 = 자동." />
+                <TextBox Text="{Binding Pre.CandidateMaxSizePx, UpdateSourceTrigger=LostFocus}" />
+            </DockPanel>
             <Button Content="후보 박스 제안 (C)" Command="{Binding ProposeCandidatesCommand}" Padding="6" Margin="0,4,0,0" />
             <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
-                크기로 debris/cluster, 중심 밝기로 live/dead 를 추정한 제안입니다. 틀린 것은 지우고 1~4 키로 고친 뒤 Enter 로 확정하세요.
+                후보는 미확정(흰 점선)으로 추가됩니다. 최소/최대 크기는 0 이면 자동이며, 값을 바꾼 뒤 다시 제안(C)하면 적용됩니다.
             </TextBlock>
 
             <Separator Margin="0,10" />

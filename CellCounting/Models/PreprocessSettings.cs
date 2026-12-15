@@ -64,6 +64,16 @@ public sealed partial class PreprocessSettings : ObservableObject
     [ObservableProperty] private int _cellDiameterPx = 20;
     /// <summary>후보 박스 감도. 잡음 수준(MAD)의 몇 배를 넘어야 세포로 보는지. 낮을수록 많이 찾는다.</summary>
     [ObservableProperty] private double _candidateSensitivity = 4.0;
+    /// <summary>
+    /// 후보 박스의 최소 크기(px, 박스 긴 변 기준). 이보다 작은 후보는 제안하지 않는다. 0 이면 자동(세포 지름의 약 1/3).
+    /// 배경의 작은 고리 무늬나 먼지가 후보로 잡힐 때 올린다.
+    /// </summary>
+    [ObservableProperty] private double _candidateMinSizePx;
+    /// <summary>
+    /// 후보 박스의 최대 크기(px, 박스 긴 변 기준). 이보다 큰 후보는 제안하지 않는다. 0 이면 자동(세포 크기의 4배).
+    /// 큰 얼룩이나 기포가 후보로 잡힐 때 낮춘다.
+    /// </summary>
+    [ObservableProperty] private double _candidateMaxSizePx;
 
     /// <summary>후보 박스의 생/사 판정 규칙. 현재 촬영 방식(위상차)에 맞춰 BrightCore 가 기본이다.</summary>
     [ObservableProperty] private DeadRule _deadRule = DeadRule.BrightCore;

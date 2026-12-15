@@ -229,8 +229,8 @@ public static class Preprocessor
     /// </summary>
     public static List<Detection> FindCandidates(RgbBuffer img, int cellDiameterPx, double sensitivity,
         int liveClass = 0, int deadClass = 1, int clusterClass = 2, int debrisClass = 3,
-        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10, double brightCoreMin = 0)
-        => FindCandidates(img, cellDiameterPx, sensitivity, out _, liveClass, deadClass, clusterClass, debrisClass, deadBlueRatioDelta, deadRedDrop, brightCoreMin);
+        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10, double brightCoreMin = 0, double minSizePx = 0, double maxSizePx = 0)
+        => FindCandidates(img, cellDiameterPx, sensitivity, out _, liveClass, deadClass, clusterClass, debrisClass, deadBlueRatioDelta, deadRedDrop, brightCoreMin, minSizePx, maxSizePx);
 
     /// <summary>
     /// 후보 검출의 부가 정보. <see cref="CellSizePx"/> 는 크기 분류와 분리에 실제로 쓴 세포 박스 크기,
@@ -245,11 +245,12 @@ public static class Preprocessor
     ///  (2) 인접 세포 분리: 한 덩어리 안에 세포 중심(국소 최대)이 여러 개면 중심마다 박스를 따로 만든다.
     ///      가까이 있는 세포들이 블러된 마스크에서 이어져 cluster 하나로 잡히던 문제를 막는다.
     /// </summary>
+    /// minSizePx / maxSizePx &gt; 0 이면 그 범위를 벗어난 후보(박스 긴 변 기준)는 제안하지 않는다.
     /// 생/사 규칙: brightCoreMin &gt; 0 이면 밝은 중심 규칙(위상차), 아니면 deadBlueRatioDelta &gt; 0 일 때 색 규칙(명시야 트리판블루),
     /// 둘 다 아니면 고리 회복 밝기 규칙.
     public static List<Detection> FindCandidates(RgbBuffer img, int cellDiameterPx, double sensitivity, out CandidateInfo info,
         int liveClass = 0, int deadClass = 1, int clusterClass = 2, int debrisClass = 3,
-        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10, double brightCoreMin = 0)
+        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10, double brightCoreMin = 0, double minSizePx = 0, double maxSizePx = 0)
     {
         var w = img.Width; var h = img.Height;
         var d = Math.Max(6, cellDiameterPx);
@@ -417,7 +418,10 @@ public static class Preprocessor
             {
                 var bw = x2 - x1 + 1; var bh = y2 - y1 + 1;
                 var side = Math.Max(bw, bh);
-                if (side < minSide || side > Math.Max(d, scale) * 4) continue;
+                // 크기 제한. 사용자가 지정한 값은 화면에 보이는 박스(여백 포함)의 긴 변에 적용한다. 0 이면 자동 기준.
+                var shown = side + 2 * pad;
+                if (minSizePx > 0 ? shown < minSizePx : side < minSide) continue;
+                if (maxSizePx > 0 ? shown > maxSizePx : side > Math.Max(d, scale) * 4) continue;
 
                 int cls;
                 if (side < scale * 0.6) cls = debrisClass;

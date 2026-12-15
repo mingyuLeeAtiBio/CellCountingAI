@@ -185,6 +185,8 @@ public sealed partial class LabelingViewModel : ObservableObject
                 RerenderContrastOnly();
                 return;
             case nameof(PreprocessSettings.CandidateSensitivity):
+            case nameof(PreprocessSettings.CandidateMinSizePx):
+            case nameof(PreprocessSettings.CandidateMaxSizePx):
             case nameof(PreprocessSettings.DeadRule):
             case nameof(PreprocessSettings.BrightCoreMin):
             case nameof(PreprocessSettings.DeadBlueRatioDelta):
@@ -287,6 +289,12 @@ public sealed partial class LabelingViewModel : ObservableObject
         var img = CurrentImage; var src = _corrected; var roi = _currentRoi;
         if (img is null || src is null) return;
         var d = Pre.CellDiameterPx; var k = Pre.CandidateSensitivity;
+        var minSize = Pre.CandidateMinSizePx; var maxSize = Pre.CandidateMaxSizePx;
+        if (minSize > 0 && maxSize > 0 && minSize > maxSize)
+        {
+            MessageBox.Show($"후보 박스 최소 크기({minSize:F0}px)가 최대 크기({maxSize:F0}px)보다 큽니다. 값을 고쳐 주세요.", "후보 박스 크기", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         // 규칙에 따라 FindCandidates 에 넘길 임계값을 정한다(밝은 중심 > 색 > 고리 회복 순으로 우선)
         var rule = Pre.DeadRule;
         var blueDelta = rule == DeadRule.BlueRatio ? Pre.DeadBlueRatioDelta : 0; var redDrop = Pre.DeadRedDrop;
@@ -297,7 +305,7 @@ public sealed partial class LabelingViewModel : ObservableObject
         {
             var (dets, cinfo) = await Task.Run(() =>
             {
-                var found = Preprocessor.FindCandidates(src, d, k, out var ci, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop, brightMin);
+                var found = Preprocessor.FindCandidates(src, d, k, out var ci, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop, brightMin, minSize, maxSize);
                 return (PreprocessPipeline.FromRoi(found, roi), ci);
             });
             if (CurrentImage != img) return;
@@ -312,6 +320,8 @@ public sealed partial class LabelingViewModel : ObservableObject
             SelectedBox = GalleryItems.FirstOrDefault();
             var sizeNote = cinfo.AutoSize ? $"세포 크기 약 {cinfo.CellSizePx:F0}px 로 자동 추정" : $"세포 크기 {cinfo.CellSizePx:F0}px(설정값)";
             var splitNote = cinfo.Split > 0 ? $", 붙은 덩어리 {cinfo.Split}개 분리" : "";
+            if (minSize > 0 || maxSize > 0)
+                splitNote += $", 크기 제한 {(minSize > 0 ? $"{minSize:F0}" : "자동")}~{(maxSize > 0 ? $"{maxSize:F0}" : "자동")}px";
             _main.Status = $"후보 박스 {dets.Count}개 제안 (점선). {sizeNote}{splitNote}. 갤러리에서 숫자키로 판정하세요 (F1: 단축키).";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "후보 박스 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
