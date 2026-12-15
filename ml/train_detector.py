@@ -112,9 +112,10 @@ def main() -> int:
     if not a.no_export:
         status("ONNX 내보내기")
         try:
-            # dynamic=False, 고정 imgsz → C# 쪽에서 입력 크기 자동 인식.
+            # dynamic=True: 배치 차원이 가변이라 C# 추론기가 타일 여러 장을 한 번에 실행한다(GPU 에서 약 2배 빠름).
+            # 입력 크기는 ONNX 메타데이터(imgsz)에 남고 C# 쪽이 거기서 읽는다.
             # YOLO26 은 기본 end-to-end([1,N,6]) 로 export 된다. YOLO11 은 [1,4+nc,N] 이며 C# 에서 NMS 수행.
-            onnx_path = YOLO(str(best)).export(format="onnx", imgsz=a.imgsz, opset=a.opset, simplify=True, dynamic=False, half=False)
+            onnx_path = YOLO(str(best)).export(format="onnx", imgsz=a.imgsz, opset=a.opset, simplify=True, dynamic=True, half=False)
         except Exception as e:  # noqa: BLE001
             fail(f"ONNX 내보내기 실패: {e}", e)
 

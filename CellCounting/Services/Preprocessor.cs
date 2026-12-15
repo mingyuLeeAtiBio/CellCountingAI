@@ -155,24 +155,27 @@ public static class Preprocessor
     public static RgbBuffer Correct(RgbBuffer img, RgbBuffer bg, int bgOffsetX = 0, int bgOffsetY = 0)
     {
         var w = img.Width; var h = img.Height;
-        double[] sum = new double[3];
-        long cnt = 0;
-        for (var y = 0; y < h; y++)
+        // 배경 평균: 바이트 합이라 정수로 더하면 행을 어떤 순서로 처리해도 결과가 같다(병렬화해도 비트 단위로 동일).
+        long s0 = 0, s1 = 0, s2 = 0;
+        var gate = new object();
+        Parallel.For(0, h, () => (a: 0L, b: 0L, c: 0L), (y, _, acc) =>
         {
             var by = Math.Clamp(y + bgOffsetY, 0, bg.Height - 1);
             for (var x = 0; x < w; x++)
             {
                 var bx = Math.Clamp(x + bgOffsetX, 0, bg.Width - 1);
                 var o = (by * bg.Width + bx) * 3;
-                sum[0] += bg.Data[o]; sum[1] += bg.Data[o + 1]; sum[2] += bg.Data[o + 2];
-                cnt++;
+                acc.a += bg.Data[o]; acc.b += bg.Data[o + 1]; acc.c += bg.Data[o + 2];
             }
-        }
+            return acc;
+        }, acc => { lock (gate) { s0 += acc.a; s1 += acc.b; s2 += acc.c; } });
+        var cnt = (long)w * h;
+        double[] sum = [s0, s1, s2];
         var mean = new float[3];
         for (var c = 0; c < 3; c++) mean[c] = (float)(sum[c] / Math.Max(1, cnt));
 
         var dst = new byte[w * h * 3];
-        for (var y = 0; y < h; y++)
+        Parallel.For(0, h, y =>
         {
             var by = Math.Clamp(y + bgOffsetY, 0, bg.Height - 1);
             for (var x = 0; x < w; x++)
@@ -186,7 +189,7 @@ public static class Preprocessor
                     dst[oi + c] = (byte)Math.Clamp(v + 0.5f, 0, 255);
                 }
             }
-        }
+        });
         return new RgbBuffer { Data = dst, Width = w, Height = h };
     }
 
@@ -378,19 +381,23 @@ public static class Preprocessor
     {
         var n = img.Width * img.Height;
         var l = new float[n];
-        var d = img.Data;
-        for (var i = 0; i < n; i++)
+        var d = img.Data; var w = img.Width;
+        Parallel.For(0, img.Height, y =>
         {
-            var o = i * 3;
-            l[i] = 0.114f * d[o] + 0.587f * d[o + 1] + 0.299f * d[o + 2];   // BGR
-        }
+            var end = (y + 1) * w;
+            for (var i = y * w; i < end; i++)
+            {
+                var o = i * 3;
+                l[i] = 0.114f * d[o] + 0.587f * d[o + 1] + 0.299f * d[o + 2];   // BGR
+            }
+        });
         return l;
     }
 
     private static float[] RowProfile(float[] lum, int w, int h)
     {
         var p = new float[h];
-        for (var y = 0; y < h; y++) { float s = 0; var o = y * w; for (var x = 0; x < w; x++) s += lum[o + x]; p[y] = s / w; }
+        Parallel.For(0, h, y => { float s = 0; var o = y * w; for (var x = 0; x < w; x++) s += lum[o + x]; p[y] = s / w; });
         return p;
     }
 
@@ -481,15 +488,17 @@ public static class Preprocessor
         var sw = (img.Width + block - 1) / block; var sh = (img.Height + block - 1) / block;
         var acc = new float[sw * sh * 3]; var cnt = new int[sw * sh];
         var d = img.Data; var w = img.Width;
-        for (var y = 0; y < img.Height; y++)
+        var height = img.Height;
+        Parallel.For(0, sh, sy =>
         {
-            var sy = y / block;
-            for (var x = 0; x < w; x++)
-            {
-                var si = sy * sw + x / block; var o = (y * w + x) * 3;
-                acc[si * 3] += d[o]; acc[si * 3 + 1] += d[o + 1]; acc[si * 3 + 2] += d[o + 2]; cnt[si]++;
-            }
-        }
+            var yEnd = Math.Min(height, (sy + 1) * block);
+            for (var y = sy * block; y < yEnd; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    var si = sy * sw + x / block; var o = (y * w + x) * 3;
+                    acc[si * 3] += d[o]; acc[si * 3 + 1] += d[o + 1]; acc[si * 3 + 2] += d[o + 2]; cnt[si]++;
+                }
+        });
         for (var i = 0; i < cnt.Length; i++)
         {
             var c = Math.Max(1, cnt[i]);
@@ -524,7 +533,7 @@ public static class Preprocessor
     private static RgbBuffer UpscaleBilinear(float[] small, int sw, int sh, int w, int h, int block)
     {
         var dst = new byte[w * h * 3];
-        for (var y = 0; y < h; y++)
+        Parallel.For(0, h, y =>
         {
             var (y0, y1, wy) = Lerp((y + 0.5f) / block - 0.5f, sh);
             for (var x = 0; x < w; x++)
@@ -539,7 +548,7 @@ public static class Preprocessor
                     dst[o + c] = (byte)Math.Clamp(v + 0.5f, 0, 255);
                 }
             }
-        }
+        });
         return new RgbBuffer { Data = dst, Width = w, Height = h };
     }
 }

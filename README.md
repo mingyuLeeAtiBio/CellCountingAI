@@ -56,6 +56,10 @@ dotnet run --project CellCounting.Cli -- preprocess --image frame.png --out fram
 `preprocess` 는 채널 ROI 크롭 + 배경 보정 결과에 후보 박스를 그려 PNG 로 저장한다(전처리 파라미터를 눈으로 점검할 때).
 `detect` 는 기본적으로 원본을 그대로 넣어 Python 과 패리티를 유지하고, `--preprocess` 를 주면 WPF 앱과 같은 전처리를 거친다.
 
+추론 성능: 타일 텐서 준비와 전처리(배경 보정 등)는 CPU 코어에 병렬로 나뉘고, 동적 배치로 내보낸 모델은 타일을 한 번에 묶어 실행한다.
+2448×2048 프레임(타일 10장) 기준 RTX 5080 DirectML 에서 프레임당 181 ms → 42 ms. 예전에 내보낸 배치 1 고정 모델도 그대로 동작하며(약 61 ms),
+`python ml/export_onnx.py --weights <best.pt>` 로 다시 내보내면 묶음 실행이 된다. CLI 의 `timing` 필드가 단계별 시간을 보여 준다.
+
 `ml/infer_check.py` 와 같은 이미지를 넣으면 Python(onnxruntime) 결과와 비교할 수 있다. 합성 데이터 기준으로
 640px 원본 입력은 점수 오차 0, 768px(축소) 입력은 점수 오차 1% 이내로 일치한다(cv2 INTER_LINEAR 기준).
 

@@ -119,7 +119,7 @@ public sealed partial class InferenceViewModel : ObservableObject
             if (UseClassifier && !string.IsNullOrWhiteSpace(ClassifierPath))
                 Classifier = new OnnxPatchClassifier(ClassifierPath);
             ModelInfo = Detector is null ? "모델 없음"
-                : $"검출기: {Path.GetFileName(DetectorPath)} | 입력 {Detector.InputSize}px | {Detector.Provider}"
+                : $"검출기: {Path.GetFileName(DetectorPath)} | 입력 {Detector.InputSize}px | {Detector.Provider} | {(Detector.SupportsBatch ? "타일 묶음 실행" : "타일 개별 실행(구형 내보내기)")}"
                   + (Classifier != null ? $" | 분류기 {Classifier.PatchSize}px" : "");
             _main.Status = ModelInfo;
         }

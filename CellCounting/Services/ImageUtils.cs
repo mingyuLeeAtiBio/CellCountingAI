@@ -53,9 +53,14 @@ public static class ImageUtils
     /// </summary>
     public static void ResizeRegionToTensor(RgbBuffer src, int sx, int sy, int sw, int sh,
         float[] dst, int tensorW, int tensorH, int dstX, int dstY, int dstW, int dstH, float padValue = 114f / 255f)
+        => ResizeRegionToTensor(src, sx, sy, sw, sh, dst.AsSpan(), tensorW, tensorH, dstX, dstY, dstW, dstH, padValue);
+
+    /// <summary>Span 버전: 큰 배치 버퍼의 일부 구간에 바로 쓴다.</summary>
+    public static void ResizeRegionToTensor(RgbBuffer src, int sx, int sy, int sw, int sh,
+        Span<float> dst, int tensorW, int tensorH, int dstX, int dstY, int dstW, int dstH, float padValue = 114f / 255f)
     {
         var plane = tensorW * tensorH;
-        Array.Fill(dst, padValue, 0, plane * 3);
+        dst[..(plane * 3)].Fill(padValue);
         var scaleX = (double)sw / dstW; var scaleY = (double)sh / dstH;
         for (var y = 0; y < dstH; y++)
         {

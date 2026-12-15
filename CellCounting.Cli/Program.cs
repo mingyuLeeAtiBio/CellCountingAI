@@ -106,6 +106,7 @@ foreach (var f in files)
     var raw = ImageUtils.ToBgr24(bmp);
     var sw = Stopwatch.StartNew();
     var pre = prePipe.Run(raw, null);
+    var preMsFrame = sw.Elapsed.TotalMilliseconds;
     var buf = pre.Image;
     var dets = det.Detect(buf);
     DetectionFilters.SizeFilterResult? sizeRes = null;
@@ -123,6 +124,8 @@ foreach (var f in files)
         um_per_px = Math.Round(CountingService.EffectiveMicronsPerPixel(cap, pre.ChannelSpanPx), 5),
         auto_calibrated = CountingService.IsAutoCalibrated(cap, pre.ChannelSpanPx),
         ms = Math.Round(sw.Elapsed.TotalMilliseconds, 1),
+        timing = new { preprocess = Math.Round(preMsFrame, 1), tile_prepare = Math.Round(det.LastTimings.PrepareMs, 1), model_run = Math.Round(det.LastTimings.RunMs, 1),
+                       parse = Math.Round(det.LastTimings.ParseMs, 1), tiles = det.LastTimings.Tiles, batches = det.LastTimings.Batches },
         detections = dets.Count,
         size_filter = sizeRes is null ? null : new { reference_px = Math.Round(sizeRes.ReferencePx, 1), removed = sizeRes.Removed, auto = sizeRes.Auto },
         per_class = dets.GroupBy(d => d.ClassId).OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(), g => g.Count()),
@@ -134,7 +137,7 @@ var agg = CountingService.Aggregate(results);
 var output = new
 {
     model = Path.GetFileName(model), provider = det.Provider, input_size = det.InputSize, tiling = !det.DisableTiling,
-    preprocess = prePipe.Settings.Enabled,
+    preprocess = prePipe.Settings.Enabled, batch = det.SupportsBatch,
     frames,
     total = new { live = agg.Live, dead = agg.Dead, other = agg.Other, viability = Math.Round(agg.Viability, 4), concentration_per_ml = agg.ConcentrationPerMl },
 };

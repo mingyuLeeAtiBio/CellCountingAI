@@ -46,7 +46,20 @@ public sealed class OnnxDetector : IDisposable
         (_session, Provider) = CreateSession(modelPath, preferGpu);
         _inputName = _session.InputMetadata.Keys.First();
         var dims = _session.InputMetadata[_inputName].Dimensions;
-        _inputSize = dims.Length == 4 && dims[2] > 0 ? dims[2] : 640;
+        SupportsBatch = dims.Length == 4 && dims[0] <= 0;
+        _inputSize = dims.Length == 4 && dims[2] > 0 ? dims[2] : MetadataImageSize(_session) ?? 640;
+    }
+
+    /// <summary>동적 크기로 내보낸 모델은 입력 차원이 -1 이므로 Ultralytics 가 넣어 둔 메타데이터 imgsz("[640, 640]")에서 읽는다.</summary>
+    private static int? MetadataImageSize(InferenceSession session)
+    {
+        try
+        {
+            if (!session.ModelMetadata.CustomMetadataMap.TryGetValue("imgsz", out var v)) return null;
+            var m = System.Text.RegularExpressions.Regex.Match(v, @"\d+");
+            return m.Success && int.TryParse(m.Value, out var n) && n > 0 ? n : null;
+        }
+        catch { return null; }
     }
 
     private static (InferenceSession, string) CreateSession(string path, bool preferGpu)
@@ -67,11 +80,78 @@ public sealed class OnnxDetector : IDisposable
 
     public List<Detection> Detect(BitmapSource image) => Detect(ImageUtils.ToBgr24(image));
 
+    /// <summary>마지막 Detect 호출의 단계별 시간(ms)과 타일 수. 성능 점검용.</summary>
+    public readonly record struct Timings(double PrepareMs, double RunMs, double ParseMs, int Tiles, int Batches);
+    public Timings LastTimings { get; private set; }
+
+    /// <summary>모델이 배치 차원을 가변으로 받는지(동적 배치로 내보낸 모델). true 면 타일을 묶어 한 번에 실행한다.</summary>
+    public bool SupportsBatch { get; }
+    /// <summary>한 번에 묶어 실행할 최대 타일 수.</summary>
+    public int MaxBatch { get; set; } = 16;
+
     public List<Detection> Detect(ImageUtils.RgbBuffer img)
     {
+        var s = _inputSize; var plane = 3 * s * s;
+        var tiles = Tiles(img.Width, img.Height).ToList();
+        var n = tiles.Count;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        // 1) 타일 → 텐서: 타일마다 독립이라 병렬로 채운다(이전에는 타일 하나씩 순차 처리).
+        var data = new float[n * plane];
+        var geom = new (double scale, int padX, int padY)[n];
+        Parallel.For(0, n, i =>
+        {
+            var (tx, ty, tw, th) = tiles[i];
+            // 레터박스: 비율 유지 축소 후 중앙 배치
+            var scale = Math.Min((double)s / tw, (double)s / th);
+            var rw = Math.Max(1, (int)Math.Round(tw * scale)); var rh = Math.Max(1, (int)Math.Round(th * scale));
+            var padX = (s - rw) / 2; var padY = (s - rh) / 2;
+            geom[i] = (scale, padX, padY);
+            ImageUtils.ResizeRegionToTensor(img, tx, ty, tw, th, data.AsSpan(i * plane, plane), s, s, padX, padY, rw, rh);
+        });
+        var prepMs = sw.Elapsed.TotalMilliseconds; sw.Restart();
+
+        // 2) 실행: 동적 배치 모델이면 MaxBatch 개씩 묶어서, 아니면 한 장씩.
+        var perTile = new List<Detection>[n];
+        double runMs = 0, parseMs = 0; var batches = 0;
+        var step = SupportsBatch ? Math.Max(1, MaxBatch) : 1;
+        for (var start = 0; start < n; start += step)
+        {
+            var count = Math.Min(step, n - start);
+            var tensor = new DenseTensor<float>(data.AsMemory(start * plane, count * plane), [count, 3, s, s]);
+            sw.Restart();
+            using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);
+            runMs += sw.Elapsed.TotalMilliseconds; sw.Restart();
+            batches++;
+
+            var output = results.First().AsTensor<float>();
+            var dims = output.Dimensions.ToArray();
+            var flat = output is DenseTensor<float> dt ? dt.Buffer : output.ToArray().AsMemory();
+            var s0 = start;
+            Parallel.For(0, count, k =>
+            {
+                var i = s0 + k;
+                var (tx, ty, _, _) = tiles[i]; var (scale, padX, padY) = geom[i];
+                var raw = ParseOutput(flat.Span, dims, k);
+                var dets = new List<Detection>(raw.Count);
+                foreach (var d in raw)
+                {
+                    // 레터박스 → 타일 → 전체 이미지 좌표
+                    var x1 = (float)((d.X1 - padX) / scale) + tx; var y1 = (float)((d.Y1 - padY) / scale) + ty;
+                    var x2 = (float)((d.X2 - padX) / scale) + tx; var y2 = (float)((d.Y2 - padY) / scale) + ty;
+                    x1 = Math.Clamp(x1, 0, img.Width); x2 = Math.Clamp(x2, 0, img.Width);
+                    y1 = Math.Clamp(y1, 0, img.Height); y2 = Math.Clamp(y2, 0, img.Height);
+                    if (x2 - x1 < 1 || y2 - y1 < 1) continue;
+                    dets.Add(new Detection(x1, y1, x2, y2, d.ClassId, d.Score));
+                }
+                perTile[i] = dets;
+            });
+            parseMs += sw.Elapsed.TotalMilliseconds;
+        }
+
         var all = new List<Detection>();
-        foreach (var (tx, ty, tw, th) in Tiles(img.Width, img.Height))
-            all.AddRange(RunTile(img, tx, ty, tw, th));
+        foreach (var l in perTile) all.AddRange(l);   // 타일 순서대로 합쳐 결과가 실행 방식과 무관하게 같도록 한다
+        LastTimings = new Timings(prepMs, runMs, parseMs, n, batches);
         return Nms(all, NmsIoU, NmsContainment, ContainmentMaxAreaRatio, ContainmentGroup);
     }
 
@@ -83,75 +163,49 @@ public sealed class OnnxDetector : IDisposable
         foreach (var t in Tiling.Grid(w, h, s, TileOverlap)) yield return (t.X, t.Y, t.Width, t.Height);
     }
 
-    private List<Detection> RunTile(ImageUtils.RgbBuffer img, int tx, int ty, int tw, int th)
+    /// <summary>
+    /// 출력 버퍼에서 배치 b 번째 이미지의 후보 박스를 읽는다(입력 텐서 좌표계). 타일 단위 NMS 까지 수행.
+    /// 텐서 인덱서 대신 평탄한 버퍼를 직접 읽는다(인덱서는 원소마다 다차원 계산을 해서 느리다).
+    /// </summary>
+    private List<Detection> ParseOutput(ReadOnlySpan<float> t, int[] dims, int b)
     {
-        var s = _inputSize;
-        // 레터박스: 비율 유지 축소 후 중앙 배치
-        var scale = Math.Min((double)s / tw, (double)s / th);
-        var rw = Math.Max(1, (int)Math.Round(tw * scale)); var rh = Math.Max(1, (int)Math.Round(th * scale));
-        var padX = (s - rw) / 2; var padY = (s - rh) / 2;
-
-        var data = new float[3 * s * s];
-        ImageUtils.ResizeRegionToTensor(img, tx, ty, tw, th, data, s, s, padX, padY, rw, rh);
-        var tensor = new DenseTensor<float>(data, [1, 3, s, s]);
-
-        using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);
-        var output = results.First().AsTensor<float>();
-        var raw = ParseOutput(output);
-
-        var dets = new List<Detection>(raw.Count);
-        foreach (var d in raw)
-        {
-            // 레터박스 → 타일 → 전체 이미지 좌표
-            var x1 = (float)((d.X1 - padX) / scale) + tx; var y1 = (float)((d.Y1 - padY) / scale) + ty;
-            var x2 = (float)((d.X2 - padX) / scale) + tx; var y2 = (float)((d.Y2 - padY) / scale) + ty;
-            x1 = Math.Clamp(x1, 0, img.Width); x2 = Math.Clamp(x2, 0, img.Width);
-            y1 = Math.Clamp(y1, 0, img.Height); y2 = Math.Clamp(y2, 0, img.Height);
-            if (x2 - x1 < 1 || y2 - y1 < 1) continue;
-            dets.Add(new Detection(x1, y1, x2, y2, d.ClassId, d.Score));
-        }
-        return dets;
-    }
-
-    /// <summary>입력 텐서(레터박스) 좌표계의 후보 박스. 타일 단위 NMS 까지 수행.</summary>
-    private List<Detection> ParseOutput(Tensor<float> t)
-    {
-        var dims = t.Dimensions.ToArray();
         var list = new List<Detection>();
         if (dims.Length != 3) return list;
-        int a = dims[1], b = dims[2];
+        int d1 = dims[1], d2 = dims[2];
+        var baseOff = b * d1 * d2;
 
-        if (b == 6 && a != 6)
+        if (d2 == 6 && d1 != 6)
         {
-            // [1, N, 6] end-to-end
-            for (var i = 0; i < a; i++)
+            // [B, N, 6] end-to-end
+            for (var i = 0; i < d1; i++)
             {
-                var conf = t[0, i, 4];
+                var o = baseOff + i * 6;
+                var conf = t[o + 4];
                 if (conf < ConfThreshold) continue;
-                list.Add(new Detection(t[0, i, 0], t[0, i, 1], t[0, i, 2], t[0, i, 3], (int)t[0, i, 5], conf));
+                list.Add(new Detection(t[o], t[o + 1], t[o + 2], t[o + 3], (int)t[o + 5], conf));
             }
             return list;
         }
 
-        // 채널 우선 [1, 4+nc, N] 인지 앵커 우선 [1, N, 4+nc] 인지 판별: 보통 N(8400) >> 4+nc
-        var channelFirst = a < b;
-        var nAnchors = channelFirst ? b : a;
-        var nCh = channelFirst ? a : b;
+        // 채널 우선 [B, 4+nc, N] 인지 앵커 우선 [B, N, 4+nc] 인지 판별: 보통 N(8400) >> 4+nc
+        var channelFirst = d1 < d2;
+        var nAnchors = channelFirst ? d2 : d1;
+        var nCh = channelFirst ? d1 : d2;
         var nc = nCh - 4;
         if (nc <= 0) return list;
-
-        float Get(int i, int c) => channelFirst ? t[0, c, i] : t[0, i, c];
 
         for (var i = 0; i < nAnchors; i++)
         {
             var best = -1; var bestScore = ConfThreshold;
             for (var c = 0; c < nc; c++)
             {
-                var sc = Get(i, 4 + c);
+                var sc = channelFirst ? t[baseOff + (4 + c) * nAnchors + i] : t[baseOff + i * nCh + 4 + c];
                 if (sc > bestScore) { bestScore = sc; best = c; }
             }
             if (best < 0) continue;
-            float cx = Get(i, 0), cy = Get(i, 1), w = Get(i, 2), h = Get(i, 3);
+            float cx, cy, w, h;
+            if (channelFirst) { cx = t[baseOff + i]; cy = t[baseOff + nAnchors + i]; w = t[baseOff + 2 * nAnchors + i]; h = t[baseOff + 3 * nAnchors + i]; }
+            else { var o = baseOff + i * nCh; cx = t[o]; cy = t[o + 1]; w = t[o + 2]; h = t[o + 3]; }
             list.Add(new Detection(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, best, bestScore));
         }
         return Nms(list, NmsIoU);
