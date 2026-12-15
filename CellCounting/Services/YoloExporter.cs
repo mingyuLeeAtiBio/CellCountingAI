@@ -59,6 +59,7 @@ public static class YoloExporter
             var boxes = new List<(int cls, double x, double y, double w, double h)>();
             foreach (var b in img.Boxes)
             {
+                if (b.IsUnlabeled) continue;                                  // 미확정 박스는 클래스가 없으므로 절대 내보내지 않는다
                 if (b.IsPredicted && !predictedAsLabels) continue;
                 if (PreprocessPipeline.ToRoi(b.X, b.Y, b.Width, b.Height, roi) is { } rb) boxes.Add((b.ClassId, rb.X, rb.Y, rb.W, rb.H));
             }

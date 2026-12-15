@@ -120,6 +120,17 @@ public partial class AnnotationCanvas : UserControl
         Scroller.ScrollToVerticalOffset(dy - Scroller.ViewportHeight / 2);
     }
 
+    /// <summary>원본 좌표의 사각형이 뷰포트 밖에 있으면 중앙에 오도록 스크롤한다. 이미 보이면 아무것도 하지 않는다.</summary>
+    public void EnsureVisible(double imgX, double imgY, double imgW, double imgH)
+    {
+        if (ImageSource is null || Scroller.ViewportWidth <= 0) return;
+        var x1 = (imgX - ViewOffset.X) * Zoom; var y1 = (imgY - ViewOffset.Y) * Zoom;
+        var x2 = x1 + imgW * Zoom; var y2 = y1 + imgH * Zoom;
+        var visible = x1 >= Scroller.HorizontalOffset && x2 <= Scroller.HorizontalOffset + Scroller.ViewportWidth
+                   && y1 >= Scroller.VerticalOffset && y2 <= Scroller.VerticalOffset + Scroller.ViewportHeight;
+        if (!visible) CenterOn(imgX + imgW / 2, imgY + imgH / 2);
+    }
+
     private void Scroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;

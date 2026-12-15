@@ -18,7 +18,10 @@ public static class ProjectStore
     {
         public double X { get; set; } public double Y { get; set; }
         public double W { get; set; } public double H { get; set; }
+        /// <summary>클래스 Id. -1 = 미확정.</summary>
         public int C { get; set; }
+        /// <summary>규칙/모델의 추정 클래스(-1 = 없음).</summary>
+        public int Sug { get; set; } = -1;
         public bool Pred { get; set; }
         public float Conf { get; set; } = 1f;
     }
@@ -54,7 +57,7 @@ public static class ProjectStore
                 Path = Path.GetRelativePath(dir, i.Path), Width = i.Width, Height = i.Height,
                 SampleId = i.SampleId, Split = i.Split, IsDone = i.IsDone,
                 Roi = i.Roi is { } r ? [r.X, r.Y, r.Width, r.Height] : null,
-                Boxes = i.Boxes.Select(b => new BoxDto { X = b.X, Y = b.Y, W = b.Width, H = b.Height, C = b.ClassId, Pred = b.IsPredicted, Conf = b.Confidence }).ToList(),
+                Boxes = i.Boxes.Select(b => new BoxDto { X = b.X, Y = b.Y, W = b.Width, H = b.Height, C = b.ClassId, Sug = b.SuggestedClassId, Pred = b.IsPredicted, Conf = b.Confidence }).ToList(),
             }).ToList(),
         };
         File.WriteAllText(path, JsonSerializer.Serialize(dto, Options));
@@ -79,8 +82,10 @@ public static class ProjectStore
             foreach (var b in i.Boxes)
                 item.Boxes.Add(new BoxAnnotation
                 {
-                    X = b.X, Y = b.Y, Width = b.W, Height = b.H, ClassId = b.C, IsPredicted = b.Pred, Confidence = b.Conf,
-                    ColorHex = colorById.GetValueOrDefault(b.C, "#FFFFFF"),
+                    X = b.X, Y = b.Y, Width = b.W, Height = b.H, ClassId = b.C < 0 ? BoxAnnotation.Unlabeled : b.C, SuggestedClassId = b.Sug,
+                    IsPredicted = b.Pred || b.C < 0,   // 미확정 박스는 항상 점선(학습 제외)
+                    Confidence = b.Conf,
+                    ColorHex = b.C < 0 ? BoxAnnotation.UnlabeledColor : colorById.GetValueOrDefault(b.C, "#FFFFFF"),
                 });
             p.Images.Add(item);
         }

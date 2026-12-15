@@ -45,9 +45,6 @@ public sealed partial class LabelingViewModel : ObservableObject
     /// <summary>갤러리 썸네일 더블클릭 → 뷰가 캔버스를 그 박스로 이동/확대한다.</summary>
     public event EventHandler<BoxAnnotation>? BoxActivated;
 
-    private sealed record ClassChange(BoxAnnotation Box, int ClassId, string ColorHex, bool IsPredicted);
-    private readonly Stack<List<ClassChange>> _undo = new();
-
     public int LabeledCount => Images.Count(i => i.Boxes.Count > 0 || i.IsDone);
     public int TotalBoxes => Images.Sum(i => i.Boxes.Count);
 
@@ -76,6 +73,8 @@ public sealed partial class LabelingViewModel : ObservableObject
         _undo.Clear();
         CurrentImage = Images.FirstOrDefault();
         RebuildBins();   // CurrentImage 가 바뀌지 않았어도 클래스 목록이 바뀌었을 수 있다
+        RebuildGallery();
+        UpdateSummary();
     }
 
     // ---------- 갤러리 스트립 ----------
@@ -87,7 +86,7 @@ public sealed partial class LabelingViewModel : ObservableObject
         _binSet?.Dispose(); _binSet = null;
         GalleryBins.Clear();
         if (CurrentImage is null) return;
-        _binSet = new ClassBinSet(Classes, CurrentImage.Boxes);
+        _binSet = new ClassBinSet(Classes.Prepend(UnlabeledClass), CurrentImage.Boxes);
         foreach (var b in _binSet.Bins) GalleryBins.Add(b);
     }
 
@@ -102,36 +101,7 @@ public sealed partial class LabelingViewModel : ObservableObject
     {
         if (oldValue != null) foreach (var b in oldValue.Boxes) b.Thumbnail = null;   // 썸네일은 현재 이미지 것만 유지
         RebuildBins();
-    }
-
-    private bool CanUndo() => _undo.Count > 0;
-
-    /// <summary>드롭 대상 클래스로 박스들의 클래스를 바꾼다(미확정 예측은 확정됨). Ctrl+Z 로 되돌릴 수 있다.</summary>
-    [RelayCommand]
-    private void ChangeClass(BoxDropArgs? args)
-    {
-        if (args is null || args.Target is not LabelClass cls || args.Boxes.Count == 0) return;
-        var changes = new List<ClassChange>();
-        foreach (var b in args.Boxes)
-        {
-            if (b.ClassId == cls.Id && !b.IsPredicted) continue;
-            changes.Add(new ClassChange(b, b.ClassId, b.ColorHex, b.IsPredicted));
-            b.ClassId = cls.Id; b.ColorHex = cls.ColorHex; b.IsPredicted = false;
-        }
-        if (changes.Count == 0) return;
-        _undo.Push(changes); UndoCommand.NotifyCanExecuteChanged();
-        _main.MarkDirty(); UpdateSummary();
-        _main.Status = $"{changes.Count}개 박스 → {cls.Name}";
-    }
-
-    [RelayCommand(CanExecute = nameof(CanUndo))]
-    private void Undo()
-    {
-        if (_undo.Count == 0) return;
-        var changes = _undo.Pop(); UndoCommand.NotifyCanExecuteChanged();
-        foreach (var c in changes) { c.Box.ClassId = c.ClassId; c.Box.ColorHex = c.ColorHex; c.Box.IsPredicted = c.IsPredicted; }
-        _main.MarkDirty(); UpdateSummary();
-        _main.Status = $"클래스 변경 {changes.Count}개 되돌림";
+        RebuildGallery();
     }
 
     /// <summary>갤러리 썸네일 더블클릭: 선택하고 캔버스를 그 박스로 이동.</summary>
@@ -160,8 +130,9 @@ public sealed partial class LabelingViewModel : ObservableObject
         _main.MarkDirty();
         UpdateSummary();
         NotifyCounts();
-        if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems != null && ReferenceEquals(s, CurrentImage?.Boxes))
-            RefreshThumbnails(e.NewItems.OfType<BoxAnnotation>());
+        if (!ReferenceEquals(s, CurrentImage?.Boxes)) return;
+        if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems != null) RefreshThumbnails(e.NewItems.OfType<BoxAnnotation>());
+        if (!_bulkEdit) RebuildGallery();
     }
 
     private void NotifyCounts()
@@ -190,12 +161,14 @@ public sealed partial class LabelingViewModel : ObservableObject
         UpdateSummary();
     }
 
+    /// <summary>여러 박스를 한꺼번에 넣고 뺄 때 갤러리를 매번 다시 만들지 않도록 잠시 끈다.</summary>
+    private bool _bulkEdit;
+
     private void UpdateSummary()
     {
-        if (CurrentImage is null) { ClassSummary = ""; return; }
-        var parts = Classes.Select(c => $"{c.Name}: {CurrentImage.Boxes.Count(b => b.ClassId == c.Id)}");
-        var pred = CurrentImage.Boxes.Count(b => b.IsPredicted);
-        ClassSummary = string.Join("   ", parts) + (pred > 0 ? $"   (미확정 예측 {pred})" : "");
+        if (_bulkEdit) return;
+        UpdateStats();
+        ClassSummary = FrameStats;
     }
 
     // ---------- 전처리 ----------
@@ -328,11 +301,18 @@ public sealed partial class LabelingViewModel : ObservableObject
                 return (PreprocessPipeline.FromRoi(found, roi), ci);
             });
             if (CurrentImage != img) return;
-            foreach (var b in img.Boxes.Where(b => b.IsPredicted).ToList()) img.Boxes.Remove(b);
-            AddPredicted(img, dets);
+            _bulkEdit = true;
+            try
+            {
+                foreach (var b in img.Boxes.Where(b => b.IsPredicted).ToList()) img.Boxes.Remove(b);
+                AddPredicted(img, dets, asUnlabeled: true);   // 클래스는 사람이 정한다. 규칙의 추정은 숨겨서 저장만 한다.
+            }
+            finally { _bulkEdit = false; }
+            RebuildGallery(); UpdateSummary();
+            SelectedBox = GalleryItems.FirstOrDefault();
             var sizeNote = cinfo.AutoSize ? $"세포 크기 약 {cinfo.CellSizePx:F0}px 로 자동 추정" : $"세포 크기 {cinfo.CellSizePx:F0}px(설정값)";
             var splitNote = cinfo.Split > 0 ? $", 붙은 덩어리 {cinfo.Split}개 분리" : "";
-            _main.Status = $"후보 박스 {dets.Count}개 제안 (점선). {sizeNote}{splitNote}. 틀린 것은 지우고 Enter 로 확정하세요.";
+            _main.Status = $"후보 박스 {dets.Count}개 제안 (점선). {sizeNote}{splitNote}. 갤러리에서 숫자키로 판정하세요 (F1: 단축키).";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "후보 박스 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
         finally { IsBusy = false; }
@@ -346,14 +326,18 @@ public sealed partial class LabelingViewModel : ObservableObject
         return (live, dead, Find("cluster", live), Find("debris", live));
     }
 
-    private void AddPredicted(ImageItem img, IEnumerable<Detection> dets)
+    /// <summary>
+    /// 제안 박스를 점선으로 추가한다. asUnlabeled 면 클래스 없이(미확정) 만들고 추정 클래스는 SuggestedClassId 에만 남긴다.
+    /// </summary>
+    private void AddPredicted(ImageItem img, IEnumerable<Detection> dets, bool asUnlabeled)
     {
         var colors = Classes.ToDictionary(c => c.Id, c => c.ColorHex);
         foreach (var d in dets)
             img.Boxes.Add(new BoxAnnotation
             {
                 X = d.X1, Y = d.Y1, Width = d.Width, Height = d.Height,
-                ClassId = d.ClassId, ColorHex = colors.GetValueOrDefault(d.ClassId, "#FFFFFF"),
+                ClassId = asUnlabeled ? BoxAnnotation.Unlabeled : d.ClassId, SuggestedClassId = d.ClassId,
+                ColorHex = asUnlabeled ? BoxAnnotation.UnlabeledColor : colors.GetValueOrDefault(d.ClassId, "#FFFFFF"),
                 IsPredicted = true, Confidence = d.Score,
             });
     }
@@ -443,35 +427,36 @@ public sealed partial class LabelingViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void DeleteSelectedBox()
-    {
-        if (SelectedBox is null || CurrentImage is null) return;
-        CurrentImage.Boxes.Remove(SelectedBox);
-        SelectedBox = null;
-    }
-
-    [RelayCommand]
     private void ClearBoxes()
     {
         if (CurrentImage is null || CurrentImage.Boxes.Count == 0) return;
         if (MessageBox.Show("현재 이미지의 박스를 모두 지울까요?", "확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         CurrentImage.Boxes.Clear();
         SelectedBox = null;
+        RebuildGallery(); UpdateSummary();
     }
 
     [RelayCommand]
     private void AcceptPredicted()
     {
         if (CurrentImage is null) return;
-        foreach (var b in CurrentImage.Boxes) b.IsPredicted = false;
-        _main.MarkDirty(); UpdateSummary();
+        // 클래스가 있는 제안(모델 자동 라벨)만 확정한다. 미확정 박스는 사람이 판정해야 한다.
+        var confirmed = CurrentImage.Boxes.Where(b => b.IsPredicted && !b.IsUnlabeled).ToList();
+        foreach (var b in confirmed) b.IsPredicted = false;
+        if (confirmed.Count > 0) PushUndo($"예측 {confirmed.Count}개 확정", () => { foreach (var b in confirmed) b.IsPredicted = true; });
+        AfterLabelsChanged();
+        var left = CurrentImage.Boxes.Count(b => b.IsUnlabeled);
+        _main.Status = $"예측 {confirmed.Count}개 확정" + (left > 0 ? $" (미확정 {left}개는 숫자키로 판정해야 합니다)" : "");
     }
 
     [RelayCommand]
     private void RemovePredicted()
     {
         if (CurrentImage is null) return;
-        foreach (var b in CurrentImage.Boxes.Where(b => b.IsPredicted).ToList()) CurrentImage.Boxes.Remove(b);
+        _bulkEdit = true;
+        try { foreach (var b in CurrentImage.Boxes.Where(b => b.IsPredicted).ToList()) CurrentImage.Boxes.Remove(b); }
+        finally { _bulkEdit = false; }
+        RebuildGallery(); UpdateSummary();
     }
 
     [RelayCommand]
@@ -505,8 +490,12 @@ public sealed partial class LabelingViewModel : ObservableObject
             var img = CurrentImage; var bmp = ImageUtils.FromBgr24(_raw);
             var (key, frames) = SampleFramesOf(img);
             var (dets, _, _) = await Task.Run(() => _main.Inference.RunPipeline(bmp, img.Roi, key, frames));
-            AddPredicted(img, dets);
-            _main.Status = $"자동 라벨: {dets.Count}개 제안 (점선). 확인 후 '예측 확정'을 누르세요.";
+            _bulkEdit = true;
+            try { AddPredicted(img, dets, asUnlabeled: HideModelSuggestions); } finally { _bulkEdit = false; }
+            RebuildGallery(); UpdateSummary();
+            _main.Status = HideModelSuggestions
+                ? $"자동 라벨: {dets.Count}개 박스를 미확정으로 추가했습니다. 갤러리에서 숫자키로 판정하세요."
+                : $"자동 라벨: {dets.Count}개 제안 (점선). 확인 후 '예측 확정'을 누르세요.";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "자동 라벨 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
         finally { IsBusy = false; }
@@ -545,6 +534,8 @@ public sealed partial class LabelingViewModel : ObservableObject
             _main.MarkDirty(); // split 이 기록됨
             var warn = s.SplitBySample ? "" : "\n\n주의: 샘플 ID 가 없어 이미지 단위로 분할했습니다. 같은 샘플의 프레임이 train/val 에 섞이면 성능이 과대평가됩니다. 폴더 단위로 이미지를 추가하면 폴더명이 샘플 ID 가 됩니다.";
             var preNote = pre.Enabled ? "\n\n전처리(ROI 크롭 + 배경 보정) 적용본을 PNG 로 저장했고 라벨은 ROI 기준으로 변환했습니다. 추론 탭도 같은 전처리를 거칩니다." : "";
+            var unlabeled = Images.Where(i => i.Boxes.Count > 0 || i.IsDone).Sum(i => i.Boxes.Count(b => b.IsUnlabeled));
+            if (unlabeled > 0) warn += $"\n\n주의: 미확정 박스 {unlabeled}개는 내보내지 않았습니다. 그 세포들은 학습에서 '배경'으로 취급되어 모델이 세포를 놓치도록 배웁니다. 판정하거나 지운 뒤 다시 내보내세요.";
             var tileNote = s.TileSize > 0 ? $"\n\n원본 {s.SourceImages}장을 {s.TileSize}px 타일(겹침 {pre.TileOverlap:P0})로 잘라 저장했습니다. 학습 입력 크기를 {s.TileSize} 로 맞췄습니다." : "";
             MessageBox.Show($"train {s.TrainImages}장/{s.TrainBoxes}박스, val {s.ValImages}장/{s.ValBoxes}박스\n{s.DataYaml}{tileNote}{preNote}{warn}", "내보내기 완료");
             _main.Status = $"YOLO 데이터셋 내보냄: {dlg.FolderName}";

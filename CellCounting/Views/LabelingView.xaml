@@ -79,6 +79,8 @@
                     <TextBlock VerticalAlignment="Center" Margin="4,0">배율</TextBlock>
                     <Slider Width="100" Minimum="0.1" Maximum="8" Value="{Binding Zoom}" VerticalAlignment="Center" />
                     <Button Content="맞춤" Click="Fit_Click" />
+                    <Separator />
+                    <Button Content="도움말 (F1)" Click="Help_Click" ToolTip="라벨링 단축키 안내" />
                 </ToolBar>
             </ToolBarTray>
             <StatusBar DockPanel.Dock="Bottom">
@@ -86,14 +88,14 @@
                 <Separator />
                 <TextBlock Text="{Binding RoiText}" Foreground="#9CDCFE" />
                 <Separator />
-                <TextBlock Text="드래그: 박스 생성 | 클릭: 선택 | 1~5: 클래스 | Ctrl+휠: 확대" Foreground="Gray" />
+                <TextBlock Text="갤러리 클릭 후 숫자키로 판정 | Tab: 다음 박스 | F1: 단축키" Foreground="Gray" />
             </StatusBar>
             <!-- 캔버스(위) + 클래스별 갤러리 스트립(아래), 가운데 스플리터로 높이 조절 -->
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" MinHeight="120" />
                     <RowDefinition Height="4" />
-                    <RowDefinition Height="170" MinHeight="70" />
+                    <RowDefinition Height="230" MinHeight="90" />
                 </Grid.RowDefinitions>
                 <ctrl:AnnotationCanvas x:Name="Canvas" Grid.Row="0"
                                        ImageSource="{Binding CurrentBitmap}"
@@ -103,11 +105,44 @@
                                        ViewOffset="{Binding ViewOffset}"
                                        Zoom="{Binding Zoom, Mode=TwoWay}" />
                 <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#444" />
-                <ctrl:ClassGalleryStrip Grid.Row="2"
-                                        Bins="{Binding GalleryBins}"
-                                        SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
-                                        DropCommand="{Binding ChangeClassCommand}"
-                                        ActivateCommand="{Binding ActivateBoxCommand}" />
+                <!-- 갤러리: 통계 줄 + (통합 갤러리 | 클래스별 칸) -->
+                <DockPanel Grid.Row="2" Background="#141414">
+                    <Border DockPanel.Dock="Top" Background="#202020" Padding="6,3">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <CheckBox Content="추정과 다른 것만" IsChecked="{Binding ShowDisagreementsOnly}" Foreground="Gainsboro" Margin="0,0,10,0" VerticalAlignment="Center"
+                                          ToolTip="사람이 붙인 라벨이 규칙/모델의 숨은 추정과 다른 박스만 보여 줍니다. 잘못 누른 키를 찾는 검수용입니다." />
+                                <CheckBox Content="모델 제안 숨기기" IsChecked="{Binding HideModelSuggestions}" Foreground="Gainsboro" Margin="0,0,10,0" VerticalAlignment="Center"
+                                          ToolTip="자동 라벨(P)도 클래스를 숨기고 미확정으로 추가합니다. 모델이 아직 부정확할 때 판정이 끌려가지 않게 합니다." />
+                                <CheckBox Content="클래스별 보기" IsChecked="{Binding ShowByClass}" Foreground="Gainsboro" Margin="0,0,10,0" VerticalAlignment="Center"
+                                          ToolTip="클래스별 칸으로 나눠 보고 드래그로 옮깁니다(검수용). 끄면 키보드 판정용 통합 갤러리입니다." />
+                                <Button Content="?" Width="22" Click="Help_Click" ToolTip="단축키 도움말 (F1)" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="{Binding FrameStats}" Foreground="White" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding ProjectStats}" Foreground="#9CDCFE" FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Grid>
+                        <ctrl:BoxGallery x:Name="Gallery"
+                                         Visibility="{Binding ShowByClass, Converter={StaticResource BoolToVis}, ConverterParameter=invert}"
+                                         ItemsSource="{Binding GalleryItems}"
+                                         SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
+                                         LabelCommand="{Binding LabelSelectedCommand}"
+                                         UnlabelCommand="{Binding UnlabelSelectedCommand}"
+                                         NextCommand="{Binding NextBoxCommand}"
+                                         PrevCommand="{Binding PrevBoxCommand}"
+                                         DeleteCommand="{Binding DeleteSelectedBoxCommand}"
+                                         ActivateCommand="{Binding ActivateBoxCommand}" />
+                        <ctrl:ClassGalleryStrip Visibility="{Binding ShowByClass, Converter={StaticResource BoolToVis}}"
+                                                Title="클래스별 보기"
+                                                Bins="{Binding GalleryBins}"
+                                                SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
+                                                DropCommand="{Binding ChangeClassCommand}"
+                                                ActivateCommand="{Binding ActivateBoxCommand}" />
+                    </Grid>
+                </DockPanel>
             </Grid>
         </DockPanel>
         <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="#444" />
