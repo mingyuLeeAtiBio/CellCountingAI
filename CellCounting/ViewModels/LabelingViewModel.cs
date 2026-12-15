@@ -37,6 +37,7 @@ public sealed partial class LabelingViewModel : ObservableObject
     [ObservableProperty] private PreprocessSettings _pre;
 
     public BackgroundMode[] BackgroundModes { get; } = Enum.GetValues<BackgroundMode>();
+    public DeadRule[] DeadRules { get; } = Enum.GetValues<DeadRule>();
 
     /// <summary>현재 이미지의 박스를 클래스별로 나눈 라이브 뷰(하단 갤러리 스트립). 이미지나 클래스가 바뀌면 다시 만든다.</summary>
     public ObservableCollection<ClassBin> GalleryBins { get; } = [];
@@ -211,6 +212,8 @@ public sealed partial class LabelingViewModel : ObservableObject
                 RerenderContrastOnly();
                 return;
             case nameof(PreprocessSettings.CandidateSensitivity):
+            case nameof(PreprocessSettings.DeadRule):
+            case nameof(PreprocessSettings.BrightCoreMin):
             case nameof(PreprocessSettings.DeadBlueRatioDelta):
             case nameof(PreprocessSettings.DeadRedDrop):
                 return;   // 후보 박스 제안 시에만 쓰인다
@@ -311,14 +314,17 @@ public sealed partial class LabelingViewModel : ObservableObject
         var img = CurrentImage; var src = _corrected; var roi = _currentRoi;
         if (img is null || src is null) return;
         var d = Pre.CellDiameterPx; var k = Pre.CandidateSensitivity;
-        var blueDelta = Pre.DeadBlueRatioDelta; var redDrop = Pre.DeadRedDrop;
+        // 규칙에 따라 FindCandidates 에 넘길 임계값을 정한다(밝은 중심 > 색 > 고리 회복 순으로 우선)
+        var rule = Pre.DeadRule;
+        var blueDelta = rule == DeadRule.BlueRatio ? Pre.DeadBlueRatioDelta : 0; var redDrop = Pre.DeadRedDrop;
+        var brightMin = rule == DeadRule.BrightCore ? Pre.BrightCoreMin : 0;
         var ids = ClassIds();
         IsBusy = true;
         try
         {
             var (dets, cinfo) = await Task.Run(() =>
             {
-                var found = Preprocessor.FindCandidates(src, d, k, out var ci, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop);
+                var found = Preprocessor.FindCandidates(src, d, k, out var ci, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop, brightMin);
                 return (PreprocessPipeline.FromRoi(found, roi), ci);
             });
             if (CurrentImage != img) return;

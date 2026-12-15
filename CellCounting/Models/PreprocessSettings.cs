@@ -22,6 +22,20 @@ public enum BackgroundMode
     SampleMedian,
 }
 
+/// <summary>후보 박스의 생/사 판정 규칙. 조명(촬영) 방식에 따라 유효한 신호가 다르다.</summary>
+public enum DeadRule
+{
+    /// <summary>
+    /// 위상차 영상용. 살아 있는 세포는 중심에 배경보다 밝은 점(굴절로 생기는 밝은 핵)이 있고, 죽은 세포는 없다.
+    /// 사용자 라벨 110개(live 77, dead 33)에서 측정: 중심 60% 영역의 최대 상대 밝기가 live 중앙값 +0.29, dead 중앙값 +0.03.
+    /// </summary>
+    BrightCore,
+    /// <summary>명시야 + 트리판블루용. 죽은 세포는 파란 색소로 차서 파랑 비율이 오르고 R 채널이 떨어진다.</summary>
+    BlueRatio,
+    /// <summary>색을 쓰지 않는 밝기 규칙. 테두리(고리)가 어둡고 중심이 회복되면 live.</summary>
+    RingRecovery,
+}
+
 /// <summary>
 /// 라벨링·내보내기·추론이 공유하는 전처리 설정. 프로젝트에 저장된다.
 /// <see cref="Enabled"/> 가 꺼지면 ROI 크롭과 배경 보정이 모두 적용되지 않는다.
@@ -50,6 +64,16 @@ public sealed partial class PreprocessSettings : ObservableObject
     [ObservableProperty] private int _cellDiameterPx = 20;
     /// <summary>후보 박스 감도. 잡음 수준(MAD)의 몇 배를 넘어야 세포로 보는지. 낮을수록 많이 찾는다.</summary>
     [ObservableProperty] private double _candidateSensitivity = 4.0;
+
+    /// <summary>후보 박스의 생/사 판정 규칙. 현재 촬영 방식(위상차)에 맞춰 BrightCore 가 기본이다.</summary>
+    [ObservableProperty] private DeadRule _deadRule = DeadRule.BrightCore;
+    /// <summary>
+    /// BrightCore 규칙: 박스 중심 60% 영역에서 3×3 평균 밝기의 최댓값이 국소 배경보다 이 비율 이상 밝으면 live, 아니면 dead.
+    /// 0.06 = 6%. 사용자 라벨(위상차 2프레임, 후보와 짝지어진 85개)에서 이 앱의 후보 검출로 채점한 값:
+    /// 0.06 에서 live 55/57, dead 23/28 (정확도 92%). 0.05~0.08 구간은 89~92% 로 평탄하다. 같은 라벨에서 색 규칙은 49%.
+    /// 낮추면 live 로, 높이면 dead 로 기운다.
+    /// </summary>
+    [ObservableProperty] private double _brightCoreMin = 0.06;
 
     /// <summary>
     /// 후보 박스 생/사 규칙: 중심의 파랑 비율 B/(R+G) 이 국소 배경보다 이 값 이상 높고,

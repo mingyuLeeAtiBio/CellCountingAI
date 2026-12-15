@@ -37,6 +37,9 @@ if (args.Length > 0 && args[0] == "preprocess")
         ContrastGain = double.Parse(Opt("--contrast") ?? "1", inv),
         DeadBlueRatioDelta = double.Parse(Opt("--dead-blue") ?? "0.04", inv),
         DeadRedDrop = double.Parse(Opt("--dead-red") ?? "0.10", inv),
+        // --dead-rule bright|blue|ring (기본 bright = 위상차), --bright-core <비율>
+        DeadRule = (Opt("--dead-rule") ?? "bright") switch { "blue" => DeadRule.BlueRatio, "ring" => DeadRule.RingRecovery, _ => DeadRule.BrightCore },
+        BrightCoreMin = double.Parse(Opt("--bright-core") ?? "0.06", inv),
     };
     if (Opt("--margin") is null) settings.RoiMarginPx = new PreprocessSettings().RoiMarginPx;
     var pipe = new PreprocessPipeline(settings);
@@ -47,7 +50,8 @@ if (args.Length > 0 && args[0] == "preprocess")
     var preMs = sw0.Elapsed.TotalMilliseconds;
     var names = LabelClass.DefaultTrypanBlue();
     var cands = Preprocessor.FindCandidates(pre.Image, settings.CellDiameterPx, settings.CandidateSensitivity, out var candInfo,
-        deadBlueRatioDelta: settings.DeadBlueRatioDelta, deadRedDrop: settings.DeadRedDrop);
+        deadBlueRatioDelta: settings.DeadRule == DeadRule.BlueRatio ? settings.DeadBlueRatioDelta : 0, deadRedDrop: settings.DeadRedDrop,
+        brightCoreMin: settings.DeadRule == DeadRule.BrightCore ? settings.BrightCoreMin : 0);
     sw0.Stop();
     var shown = Preprocessor.EnhanceContrast(pre.Image, settings.ContrastGain);
     ImageUtils.SavePng(Preprocessor.DrawBoxes(shown, cands, id =>
@@ -64,6 +68,8 @@ if (args.Length > 0 && args[0] == "preprocess")
         preprocess_ms = Math.Round(preMs, 1), total_ms = Math.Round(sw0.Elapsed.TotalMilliseconds, 1),
         candidates = cands.Count, cell_size_px = Math.Round(candInfo.CellSizePx, 1), auto_size = candInfo.AutoSize, split_blobs = candInfo.Split,
         per_class = cands.GroupBy(d => d.ClassId).OrderBy(g => g.Key).ToDictionary(g => names.First(c => c.Id == g.Key).Name, g => g.Count()),
+        dead_rule = settings.DeadRule.ToString(),
+        boxes = cands.Select(d => new[] { d.X1 + pre.Roi.X, d.Y1 + pre.Roi.Y, d.X2 + pre.Roi.X, d.Y2 + pre.Roi.Y, d.ClassId }).ToList(),
         output = Path.GetFullPath(outPath),
     }, jsonOpt));
     return 0;
