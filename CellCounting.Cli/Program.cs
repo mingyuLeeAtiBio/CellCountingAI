@@ -46,7 +46,7 @@ if (args.Length > 0 && args[0] == "preprocess")
     var pre = pipe.Run(raw, null, bgFrames != null ? "cli" : null, bgFrames);
     var preMs = sw0.Elapsed.TotalMilliseconds;
     var names = LabelClass.DefaultTrypanBlue();
-    var cands = Preprocessor.FindCandidates(pre.Image, settings.CellDiameterPx, settings.CandidateSensitivity,
+    var cands = Preprocessor.FindCandidates(pre.Image, settings.CellDiameterPx, settings.CandidateSensitivity, out var candInfo,
         deadBlueRatioDelta: settings.DeadBlueRatioDelta, deadRedDrop: settings.DeadRedDrop);
     sw0.Stop();
     var shown = Preprocessor.EnhanceContrast(pre.Image, settings.ContrastGain);
@@ -62,7 +62,7 @@ if (args.Length > 0 && args[0] == "preprocess")
         channel_span_px = pre.ChannelSpanPx, roi_margin_px = settings.RoiMarginPx,
         background = settings.Background.ToString(), background_corrected = pre.BackgroundCorrected,
         preprocess_ms = Math.Round(preMs, 1), total_ms = Math.Round(sw0.Elapsed.TotalMilliseconds, 1),
-        candidates = cands.Count,
+        candidates = cands.Count, cell_size_px = Math.Round(candInfo.CellSizePx, 1), auto_size = candInfo.AutoSize, split_blobs = candInfo.Split,
         per_class = cands.GroupBy(d => d.ClassId).OrderBy(g => g.Key).ToDictionary(g => names.First(c => c.Id == g.Key).Name, g => g.Count()),
         output = Path.GetFullPath(outPath),
     }, jsonOpt));

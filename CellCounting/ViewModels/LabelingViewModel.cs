@@ -316,12 +316,17 @@ public sealed partial class LabelingViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var dets = await Task.Run(() => PreprocessPipeline.FromRoi(
-                Preprocessor.FindCandidates(src, d, k, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop), roi));
+            var (dets, cinfo) = await Task.Run(() =>
+            {
+                var found = Preprocessor.FindCandidates(src, d, k, out var ci, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop);
+                return (PreprocessPipeline.FromRoi(found, roi), ci);
+            });
             if (CurrentImage != img) return;
             foreach (var b in img.Boxes.Where(b => b.IsPredicted).ToList()) img.Boxes.Remove(b);
             AddPredicted(img, dets);
-            _main.Status = $"후보 박스 {dets.Count}개 제안 (점선). 틀린 것은 지우고 Enter 로 확정하세요. 감도를 낮추면 더 많이 찾습니다.";
+            var sizeNote = cinfo.AutoSize ? $"세포 크기 약 {cinfo.CellSizePx:F0}px 로 자동 추정" : $"세포 크기 {cinfo.CellSizePx:F0}px(설정값)";
+            var splitNote = cinfo.Split > 0 ? $", 붙은 덩어리 {cinfo.Split}개 분리" : "";
+            _main.Status = $"후보 박스 {dets.Count}개 제안 (점선). {sizeNote}{splitNote}. 틀린 것은 지우고 Enter 로 확정하세요.";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "후보 박스 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
         finally { IsBusy = false; }

@@ -230,6 +230,24 @@ public static class Preprocessor
     public static List<Detection> FindCandidates(RgbBuffer img, int cellDiameterPx, double sensitivity,
         int liveClass = 0, int deadClass = 1, int clusterClass = 2, int debrisClass = 3,
         double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10)
+        => FindCandidates(img, cellDiameterPx, sensitivity, out _, liveClass, deadClass, clusterClass, debrisClass, deadBlueRatioDelta, deadRedDrop);
+
+    /// <summary>
+    /// 후보 검출의 부가 정보. <see cref="CellSizePx"/> 는 크기 분류와 분리에 실제로 쓴 세포 박스 크기,
+    /// <see cref="AutoSize"/> 는 그것을 이미지에서 추정했는지(false 면 설정한 지름을 그대로 썼다), <see cref="Split"/> 는 여러 세포로 나눈 덩어리 수.
+    /// </summary>
+    public readonly record struct CandidateInfo(double CellSizePx, bool AutoSize, int Split);
+
+    /// <summary>
+    /// 후보 검출 본체. 설정한 지름이 실제와 달라도 동작하도록 두 가지를 한다.
+    ///  (1) 세포 크기 자동 추정: 대비가 뚜렷한 블롭이 8개 이상이면 그 박스 긴 변의 중앙값을 기준 크기로 쓴다.
+    ///      지름 설정이 작으면 멀쩡한 단일 세포가 전부 cluster 가 되던 문제를 막는다.
+    ///  (2) 인접 세포 분리: 한 덩어리 안에 세포 중심(국소 최대)이 여러 개면 중심마다 박스를 따로 만든다.
+    ///      가까이 있는 세포들이 블러된 마스크에서 이어져 cluster 하나로 잡히던 문제를 막는다.
+    /// </summary>
+    public static List<Detection> FindCandidates(RgbBuffer img, int cellDiameterPx, double sensitivity, out CandidateInfo info,
+        int liveClass = 0, int deadClass = 1, int clusterClass = 2, int debrisClass = 3,
+        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10)
     {
         var w = img.Width; var h = img.Height;
         var d = Math.Max(6, cellDiameterPx);
@@ -281,80 +299,170 @@ public static class Preprocessor
         var mask = new bool[res.Length];
         for (var i = 0; i < mask.Length; i++) mask[i] = energy[i] > thr;
 
-        var result = new List<Detection>();
+        // ---- 1단계: 연결 성분 수집 (픽셀 목록 포함) ----
+        var comps = new List<(List<int> px, float peak, int lx1, int ly1, int lx2, int ly2, int x1, int y1, int x2, int y2)>();
         var visited = new bool[mask.Length];
         var stack = new Stack<int>();
         var minSide = Math.Max(3, (int)(d * 0.35));
-        var pad = Math.Max(1, (int)(d * 0.15));
         for (var start = 0; start < mask.Length; start++)
         {
             if (!mask[start] || visited[start]) continue;
             int lx1 = w, ly1 = h, lx2 = -1, ly2 = -1;   // 느슨한(마스크) 박스
             int x1 = w, y1 = h, x2 = -1, y2 = -1;       // 조인 박스
-            var area = 0; float peak = 0;
+            float peak = 0; var px = new List<int>();
             stack.Push(start); visited[start] = true;
             while (stack.Count > 0)
             {
                 var p = stack.Pop();
-                var px = p % w; var py = p / w;
-                if (px < lx1) lx1 = px; if (px > lx2) lx2 = px; if (py < ly1) ly1 = py; if (py > ly2) ly2 = py;
-                if (abs[p] > tightThr) { if (px < x1) x1 = px; if (px > x2) x2 = px; if (py < y1) y1 = py; if (py > y2) y2 = py; }
-                area++; if (energy[p] > peak) peak = energy[p];
-                if (px > 0 && mask[p - 1] && !visited[p - 1]) { visited[p - 1] = true; stack.Push(p - 1); }
-                if (px < w - 1 && mask[p + 1] && !visited[p + 1]) { visited[p + 1] = true; stack.Push(p + 1); }
-                if (py > 0 && mask[p - w] && !visited[p - w]) { visited[p - w] = true; stack.Push(p - w); }
-                if (py < h - 1 && mask[p + w] && !visited[p + w]) { visited[p + w] = true; stack.Push(p + w); }
+                var qx = p % w; var qy = p / w;
+                px.Add(p);
+                if (qx < lx1) lx1 = qx; if (qx > lx2) lx2 = qx; if (qy < ly1) ly1 = qy; if (qy > ly2) ly2 = qy;
+                if (abs[p] > tightThr) { if (qx < x1) x1 = qx; if (qx > x2) x2 = qx; if (qy < y1) y1 = qy; if (qy > y2) y2 = qy; }
+                if (energy[p] > peak) peak = energy[p];
+                if (qx > 0 && mask[p - 1] && !visited[p - 1]) { visited[p - 1] = true; stack.Push(p - 1); }
+                if (qx < w - 1 && mask[p + 1] && !visited[p + 1]) { visited[p + 1] = true; stack.Push(p + 1); }
+                if (qy > 0 && mask[p - w] && !visited[p - w]) { visited[p - w] = true; stack.Push(p - w); }
+                if (qy < h - 1 && mask[p + w] && !visited[p + w]) { visited[p + w] = true; stack.Push(p + w); }
             }
             if (x2 < 0) { x1 = lx1; y1 = ly1; x2 = lx2; y2 = ly2; }   // 뚜렷한 픽셀이 없으면 느슨한 박스
             if (lx1 <= 1 || ly1 <= 1 || lx2 >= w - 2 || ly2 >= h - 2) continue;   // 크롭 경계에 닿은 블롭(벽 꼬리, 잘린 세포)은 제안하지 않는다
-            var bw = x2 - x1 + 1; var bh = y2 - y1 + 1;
-            var side = Math.Max(bw, bh);
-            if (side < minSide || side > d * 4) continue;
-
-            int cls;
-            if (side < d * 0.6) cls = debrisClass;
-            else if (side > d * 1.8) cls = clusterClass;
-            else if (bgChan != null)
-            {
-                // 색 규칙(기본): 중심(한 변의 1/5 반경)의 파랑 비율 B/(R+G) 과 R 채널을 국소 배경과 비교한다.
-                // 실제 샘플 측정: 산 세포 Δ비율 −0.08~+0.03 / 죽은 세포 +0.06~+0.24, 죽은 세포 R 감소 16~44%.
-                var cx = (x1 + x2) / 2; var cy = (y1 + y2) / 2; var r = Math.Max(1, side / 5);
-                float cB = 0, cG = 0, cR = 0, bB = 0, bG = 0, bR = 0; var n = 0;
-                for (var yy = Math.Max(0, cy - r); yy <= Math.Min(h - 1, cy + r); yy++)
-                    for (var xx = Math.Max(0, cx - r); xx <= Math.Min(w - 1, cx + r); xx++)
-                    {
-                        var p = yy * w + xx; n++;
-                        cB += img.Data[p * 3]; cG += img.Data[p * 3 + 1]; cR += img.Data[p * 3 + 2];
-                        bB += bgChan[0][p]; bG += bgChan[1][p]; bR += bgChan[2][p];
-                    }
-                var ratioC = cB / Math.Max(1f, cR + cG); var ratioB = bB / Math.Max(1f, bR + bG);
-                var redDrop = (bR - cR) / Math.Max(1f, bR);
-                cls = n > 0 && ratioC - ratioB > deadBlueRatioDelta && redDrop > deadRedDrop ? deadClass : liveClass;
-            }
-            else
-            {
-                // 밝기 규칙(색 규칙을 끈 경우, 예: 무염색/단색 영상):
-                // 살아있는 세포(명시야): 어두운 테두리 + 상대적으로 밝은 중심. 트리판블루 사체: 테두리와 중심이 모두 어둡다.
-                // 중심과 가장 어두운 동심원 고리의 잔차를 비교해, 중심이 고리 대비 배경 쪽으로 충분히 회복되면 live.
-                var cx = (x1 + x2) / 2.0; var cy = (y1 + y2) / 2.0;
-                var maxR = Math.Max(2, side / 2);
-                var sum = new float[maxR + 1]; var cnt = new int[maxR + 1];
-                for (var yy = Math.Max(0, y1); yy <= Math.Min(h - 1, y2); yy++)
-                    for (var xx = Math.Max(0, x1); xx <= Math.Min(w - 1, x2); xx++)
-                    {
-                        var ri = (int)Math.Round(Math.Sqrt((xx - cx) * (xx - cx) + (yy - cy) * (yy - cy)));
-                        if (ri <= maxR) { sum[ri] += res[yy * w + xx]; cnt[ri]++; }
-                    }
-                var center = (sum[0] + sum[1]) / Math.Max(1, cnt[0] + cnt[1]);
-                var ring = float.MaxValue;
-                for (var ri = 2; ri <= maxR; ri++) if (cnt[ri] > 0) ring = Math.Min(ring, sum[ri] / cnt[ri]);
-                // 고리가 어둡지 않으면(밝은 블롭) live, 고리가 어두우면 중심이 가장 어두운 고리에서 배경 쪽으로 30% 이상 회복돼야 live
-                cls = ring > darkThr || center - ring > 0.3f * -ring ? liveClass : deadClass;
-            }
-            var conf = Math.Clamp(0.3f + 0.1f * (peak / thr), 0.3f, 0.9f);
-            result.Add(new Detection(
-                Math.Max(0, x1 - pad), Math.Max(0, y1 - pad), Math.Min(w, x2 + 1 + pad), Math.Min(h, y2 + 1 + pad), cls, conf));
+            comps.Add((px, peak, lx1, ly1, lx2, ly2, x1, y1, x2, y2));
         }
+
+        // ---- 2단계: 세포 크기 추정. 대비가 강한 절반의 블롭에서 긴 변의 중앙값(합쳐진 덩어리는 소수라 중앙값에 영향이 작다) ----
+        double scale = d; var auto = false;
+        {
+            var sized = comps.Select(c => (side: Math.Max(c.x2 - c.x1 + 1, c.y2 - c.y1 + 1), c.peak)).Where(c => c.side >= minSide).ToList();
+            if (sized.Count >= 8)
+            {
+                var peakMed = sized.Select(c => c.peak).OrderBy(v => v).ElementAt(sized.Count / 2);
+                var strong = sized.Where(c => c.peak >= peakMed).Select(c => (double)c.side).OrderBy(v => v).ToList();
+                if (strong.Count >= 4) { scale = strong[strong.Count / 2]; auto = true; }
+            }
+        }
+
+        // ---- 3단계: 덩어리 분리 + 분류 ----
+        // 세포 중심을 찾는 지도: 구멍을 메운 마스크의 거리 변환(가장 가까운 배경까지의 거리).
+        // 밝기와 무관하게 형태만 보므로 테두리만 어두운 고리 모양 세포도 중심 하나가 되고,
+        // 땅콩 모양으로 이어진 두 세포는 봉우리 두 개와 그 사이의 골(잘록한 목)로 나타난다.
+        // 검출용 마스크(energy)는 세포 지름만큼 번져 있어 가까운 세포들이 목 없이 한 덩어리가 된다.
+        // 분리에는 훨씬 덜 번진 "몸통" 마스크를 쓴다: 뚜렷한 잔차를 세포 크기의 1/10 반경으로만 이어 붙인 것.
+        var bodySoft = Blur(abs, w, h, Math.Max(1, (int)(scale / 10)), passes: 2);
+        var body = new bool[mask.Length];
+        var bodyThr = 0.7f * tightThr;
+        for (var i = 0; i < body.Length; i++) body[i] = mask[i] && bodySoft[i] > bodyThr;
+        var dt = DistanceTransform(FillHoles(body, w, h), w, h);
+        var sep = Math.Max(4.0, 0.6 * scale);           // 서로 다른 세포 중심 사이의 최소 거리(맞닿은 세포도 중심은 지름만큼 떨어져 있다)
+        var result = new List<Detection>();
+        var pad = Math.Max(1, (int)(Math.Min(d, scale) * 0.15));
+        var splitCount = 0;
+
+        foreach (var c in comps)
+        {
+            var side0 = Math.Max(c.x2 - c.x1 + 1, c.y2 - c.y1 + 1);
+            var boxes = new List<(int x1, int y1, int x2, int y2)>();
+            if (side0 > 1.3 * scale)
+            {
+                // 세포 중심 후보: 거리 변환이 큰 순으로 고르되, 이미 고른 중심과 sep 이상 떨어져 있고
+                // 그 중심까지 가는 직선 위에 골(두 봉우리 중 낮은 쪽의 85% 미만)이 있어야 별개의 세포로 본다.
+                // 골이 없으면 같은 세포의 능선 위 점이다(길쭉한 세포, 두 세포 사이의 목).
+                float maxDt = 0;
+                foreach (var p in c.px) if (dt[p] > maxDt) maxDt = dt[p];
+                var peakMin = Math.Max(2f, 0.35f * maxDt);
+                var cand = c.px.Where(p => dt[p] >= peakMin).OrderByDescending(p => dt[p]).ToList();
+                var centers = new List<(int x, int y)>();
+                foreach (var p in cand)
+                {
+                    int qx = p % w, qy = p / w; var ok = true;
+                    foreach (var (cx0, cy0) in centers)
+                    {
+                        var dist = Math.Sqrt((qx - cx0) * (double)(qx - cx0) + (qy - cy0) * (double)(qy - cy0));
+                        if (dist < sep) { ok = false; break; }
+                        var lower = Math.Min(dt[p], dt[cy0 * w + cx0]); var minOnLine = float.MaxValue;
+                        var steps = (int)Math.Ceiling(dist);
+                        for (var k = 1; k < steps; k++)
+                        {
+                            var lx = (int)Math.Round(qx + (cx0 - qx) * (double)k / steps); var ly = (int)Math.Round(qy + (cy0 - qy) * (double)k / steps);
+                            var v = dt[ly * w + lx]; if (v < minOnLine) minOnLine = v;
+                        }
+                        if (minOnLine >= 0.85f * lower) { ok = false; break; }
+                    }
+                    if (ok) { centers.Add((qx, qy)); if (centers.Count > 12) break; }
+                }
+                if (centers.Count >= 2 && centers.Count <= 12)
+                {
+                    // 뚜렷한 픽셀을 가장 가까운 중심에 배정해 중심마다 박스를 만든다
+                    var bb = centers.Select(_ => (x1: w, y1: h, x2: -1, y2: -1)).ToArray();
+                    foreach (var p in c.px)
+                    {
+                        if (abs[p] <= tightThr) continue;
+                        int qx = p % w, qy = p / w; var best = 0; var bestD = double.MaxValue;
+                        for (var k = 0; k < centers.Count; k++)
+                        {
+                            var dd = (qx - centers[k].x) * (double)(qx - centers[k].x) + (qy - centers[k].y) * (double)(qy - centers[k].y);
+                            if (dd < bestD) { bestD = dd; best = k; }
+                        }
+                        ref var r0 = ref bb[best];
+                        if (qx < r0.x1) r0.x1 = qx; if (qx > r0.x2) r0.x2 = qx; if (qy < r0.y1) r0.y1 = qy; if (qy > r0.y2) r0.y2 = qy;
+                    }
+                    foreach (var r0 in bb) if (r0.x2 >= 0) boxes.Add(r0);
+                    if (boxes.Count >= 2) splitCount++; else boxes.Clear();
+                }
+            }
+            if (boxes.Count == 0) boxes.Add((c.x1, c.y1, c.x2, c.y2));
+
+            foreach (var (x1, y1, x2, y2) in boxes)
+            {
+                var bw = x2 - x1 + 1; var bh = y2 - y1 + 1;
+                var side = Math.Max(bw, bh);
+                if (side < minSide || side > Math.Max(d, scale) * 4) continue;
+
+                int cls;
+                if (side < scale * 0.6) cls = debrisClass;
+                else if (side > scale * 1.8) cls = clusterClass;
+                else if (bgChan != null)
+                {
+                    // 색 규칙(기본): 중심(한 변의 1/5 반경)의 파랑 비율 B/(R+G) 과 R 채널을 국소 배경과 비교한다.
+                    // 실제 샘플 측정: 산 세포 Δ비율 −0.08~+0.03 / 죽은 세포 +0.06~+0.24, 죽은 세포 R 감소 16~44%.
+                    var cx = (x1 + x2) / 2; var cy = (y1 + y2) / 2; var r = Math.Max(1, side / 5);
+                    float cB = 0, cG = 0, cR = 0, bB = 0, bG = 0, bR = 0; var n = 0;
+                    for (var yy = Math.Max(0, cy - r); yy <= Math.Min(h - 1, cy + r); yy++)
+                        for (var xx = Math.Max(0, cx - r); xx <= Math.Min(w - 1, cx + r); xx++)
+                        {
+                            var p = yy * w + xx; n++;
+                            cB += img.Data[p * 3]; cG += img.Data[p * 3 + 1]; cR += img.Data[p * 3 + 2];
+                            bB += bgChan[0][p]; bG += bgChan[1][p]; bR += bgChan[2][p];
+                        }
+                    var ratioC = cB / Math.Max(1f, cR + cG); var ratioB = bB / Math.Max(1f, bR + bG);
+                    var redDrop = (bR - cR) / Math.Max(1f, bR);
+                    cls = n > 0 && ratioC - ratioB > deadBlueRatioDelta && redDrop > deadRedDrop ? deadClass : liveClass;
+                }
+                else
+                {
+                    // 밝기 규칙(색 규칙을 끈 경우, 예: 무염색/단색 영상):
+                    // 살아있는 세포(명시야): 어두운 테두리 + 상대적으로 밝은 중심. 트리판블루 사체: 테두리와 중심이 모두 어둡다.
+                    // 중심과 가장 어두운 동심원 고리의 잔차를 비교해, 중심이 고리 대비 배경 쪽으로 충분히 회복되면 live.
+                    var cx = (x1 + x2) / 2.0; var cy = (y1 + y2) / 2.0;
+                    var maxR = Math.Max(2, side / 2);
+                    var sum = new float[maxR + 1]; var cnt = new int[maxR + 1];
+                    for (var yy = Math.Max(0, y1); yy <= Math.Min(h - 1, y2); yy++)
+                        for (var xx = Math.Max(0, x1); xx <= Math.Min(w - 1, x2); xx++)
+                        {
+                            var ri = (int)Math.Round(Math.Sqrt((xx - cx) * (xx - cx) + (yy - cy) * (yy - cy)));
+                            if (ri <= maxR) { sum[ri] += res[yy * w + xx]; cnt[ri]++; }
+                        }
+                    var center = (sum[0] + sum[1]) / Math.Max(1, cnt[0] + cnt[1]);
+                    var ring = float.MaxValue;
+                    for (var ri = 2; ri <= maxR; ri++) if (cnt[ri] > 0) ring = Math.Min(ring, sum[ri] / cnt[ri]);
+                    // 고리가 어둡지 않으면(밝은 블롭) live, 고리가 어두우면 중심이 가장 어두운 고리에서 배경 쪽으로 30% 이상 회복돼야 live
+                    cls = ring > darkThr || center - ring > 0.3f * -ring ? liveClass : deadClass;
+                }
+                var conf = Math.Clamp(0.3f + 0.1f * (c.peak / thr), 0.3f, 0.9f);
+                result.Add(new Detection(
+                    Math.Max(0, x1 - pad), Math.Max(0, y1 - pad), Math.Min(w, x2 + 1 + pad), Math.Min(h, y2 + 1 + pad), cls, conf));
+            }
+        }
+        info = new CandidateInfo(scale, auto, splitCount);
         return result;
     }
 
@@ -376,6 +484,60 @@ public static class Preprocessor
     }
 
     // ---------- 내부 유틸 ----------
+
+    /// <summary>마스크 안의 구멍(테두리에서 닿을 수 없는 배경)을 메운 복사본.</summary>
+    private static bool[] FillHoles(bool[] mask, int w, int h)
+    {
+        var outside = new bool[mask.Length];
+        var st = new Stack<int>();
+        void Seed(int p) { if (!mask[p] && !outside[p]) { outside[p] = true; st.Push(p); } }
+        for (var x = 0; x < w; x++) { Seed(x); Seed((h - 1) * w + x); }
+        for (var y = 0; y < h; y++) { Seed(y * w); Seed(y * w + w - 1); }
+        while (st.Count > 0)
+        {
+            var p = st.Pop(); var x = p % w; var y = p / w;
+            if (x > 0) Seed(p - 1); if (x < w - 1) Seed(p + 1); if (y > 0) Seed(p - w); if (y < h - 1) Seed(p + w);
+        }
+        var solid = new bool[mask.Length];
+        for (var i = 0; i < solid.Length; i++) solid[i] = !outside[i];
+        return solid;
+    }
+
+    /// <summary>2-패스 챔퍼 거리 변환(가중치 1, √2): 마스크 안 각 픽셀에서 가장 가까운 배경까지의 근사 거리.</summary>
+    private static float[] DistanceTransform(bool[] mask, int w, int h)
+    {
+        const float D1 = 1f, D2 = 1.41421356f, Inf = 1e9f;
+        var d = new float[mask.Length];
+        for (var i = 0; i < d.Length; i++) d[i] = mask[i] ? Inf : 0f;
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var p = y * w + x; var v = d[p]; if (v == 0f) continue;
+                if (x == 0 || y == 0 || x == w - 1 || y == h - 1) v = Math.Min(v, D1);   // 이미지 가장자리는 배경으로 본다
+                if (x > 0) v = Math.Min(v, d[p - 1] + D1);
+                if (y > 0)
+                {
+                    v = Math.Min(v, d[p - w] + D1);
+                    if (x > 0) v = Math.Min(v, d[p - w - 1] + D2);
+                    if (x < w - 1) v = Math.Min(v, d[p - w + 1] + D2);
+                }
+                d[p] = v;
+            }
+        for (var y = h - 1; y >= 0; y--)
+            for (var x = w - 1; x >= 0; x--)
+            {
+                var p = y * w + x; var v = d[p]; if (v == 0f) continue;
+                if (x < w - 1) v = Math.Min(v, d[p + 1] + D1);
+                if (y < h - 1)
+                {
+                    v = Math.Min(v, d[p + w] + D1);
+                    if (x < w - 1) v = Math.Min(v, d[p + w + 1] + D2);
+                    if (x > 0) v = Math.Min(v, d[p + w - 1] + D2);
+                }
+                d[p] = v;
+            }
+        return d;
+    }
 
     public static float[] Luminance(RgbBuffer img)
     {
