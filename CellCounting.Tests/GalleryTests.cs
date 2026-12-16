@@ -75,6 +75,43 @@ public class GalleryTests
         Assert.Null(BoxThumbnailer.Make(src, new Point(0, 0), outside));
     }
 
+    /// <summary>불투명한 픽셀이 차지하는 영역(x, y, w, h).</summary>
+    private static (int X, int Y, int W, int H) Opaque(BitmapSource b)
+    {
+        var px = new byte[b.PixelWidth * b.PixelHeight * 4]; b.CopyPixels(px, b.PixelWidth * 4, 0);
+        int x1 = int.MaxValue, y1 = int.MaxValue, x2 = -1, y2 = -1;
+        for (var y = 0; y < b.PixelHeight; y++)
+            for (var x = 0; x < b.PixelWidth; x++)
+                if (px[(y * b.PixelWidth + x) * 4 + 3] != 0) { x1 = Math.Min(x1, x); y1 = Math.Min(y1, y); x2 = Math.Max(x2, x); y2 = Math.Max(y2, y); }
+        return (x1, y1, x2 - x1 + 1, y2 - y1 + 1);
+    }
+
+    [Fact]
+    public void GalleryThumbnail_SameScale_UsesOneCanvasSize_AndShrinksOnlyOversized()
+    {
+        var src = new WriteableBitmap(200, 200, 96, 96, PixelFormats.Bgr24, null); src.Freeze();
+        (BitmapSource? Image, bool Shrunk) Make(double x, double y, double w, double h, int window)
+            => BoxThumbnailer.MakeForGallery(src, new Point(10, 10), new BoxAnnotation { X = x, Y = y, Width = w, Height = h }, window);
+
+        var small = Make(100, 100, 8, 8, 40); var cell = Make(100, 100, 20, 20, 40);
+        Assert.Equal((40, 40), (small.Image!.PixelWidth, small.Image.PixelHeight));
+        Assert.Equal((40, 40), (cell.Image!.PixelWidth, cell.Image.PixelHeight));
+        Assert.Equal((14, 14, 12, 12), Opaque(small.Image));     // 8px + 여백 25%씩, 칸 가운데
+        Assert.Equal((5, 5, 30, 30), Opaque(cell.Image));
+        Assert.False(small.Shrunk); Assert.False(cell.Shrunk);
+
+        var tight = Make(100, 100, 36, 36, 40);                  // 여백만 줄이고 배율은 유지
+        Assert.Equal(40, tight.Image!.PixelWidth); Assert.False(tight.Shrunk);
+        var big = Make(60, 60, 80, 50, 40);
+        Assert.Equal(80, big.Image!.PixelWidth); Assert.True(big.Shrunk);
+
+        var edge = Make(10, 10, 20, 20, 40);                     // 이미지 모서리: 잘린 쪽은 투명, 세포는 그대로 가운데
+        Assert.Equal((10, 10, 25, 25), Opaque(edge.Image!));
+        var fit = Make(100, 100, 8, 4, 0);
+        Assert.Equal((12, 6), (fit.Image!.PixelWidth, fit.Image.PixelHeight)); Assert.False(fit.Shrunk);
+        Assert.Null(Make(500, 500, 10, 10, 40).Image);
+    }
+
     [Fact]
     public void ChangeClass_AndUndo_RoundTrip_AndConfirmsPredicted()
     {

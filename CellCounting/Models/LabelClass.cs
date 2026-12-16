@@ -4,6 +4,8 @@ namespace CellCounting.Models;
 public sealed class LabelClass
 {
     public int Id { get; set; }
+    /// <summary>판정 단축키 숫자(Id + 1). 화면 표시용이며 저장하지 않는다.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int KeyNumber => Id + 1;
     public string Name { get; set; } = "";
     /// <summary>#RRGGBB 형식.</summary>
     public string ColorHex { get; set; } = "#00FF00";

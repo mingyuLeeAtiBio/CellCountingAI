@@ -75,6 +75,9 @@ public sealed partial class PreprocessSettings : ObservableObject
     /// </summary>
     [ObservableProperty] private double _candidateMaxSizePx;
 
+    /// <summary>후보 박스와 세포 윤곽 사이의 여백(px, 사방 각각). 0 이면 윤곽에 딱 붙고, 음수면 윤곽보다 안쪽으로 줄인다.</summary>
+    [ObservableProperty] private int _candidatePaddingPx = 1;
+
     /// <summary>후보 박스의 생/사 판정 규칙. 현재 촬영 방식(위상차)에 맞춰 BrightCore 가 기본이다.</summary>
     [ObservableProperty] private DeadRule _deadRule = DeadRule.BrightCore;
     /// <summary>

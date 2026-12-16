@@ -4,7 +4,7 @@
              xmlns:conv="clr-namespace:CellCounting.Converters"
              xmlns:models="clr-namespace:CellCounting.Models"
              x:Name="Self"
-             Focusable="True"
+             Focusable="True" FocusVisualStyle="{x:Null}"
              Background="#1E1E1E">
     <UserControl.Resources>
         <conv:HexToBrushConverter x:Key="HexToBrush" />
@@ -14,7 +14,7 @@
                   HorizontalScrollBarVisibility="Auto"
                   VerticalScrollBarVisibility="Auto"
                   PreviewMouseWheel="Scroller_PreviewMouseWheel">
-        <Grid x:Name="Root" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True">
+        <Grid x:Name="Root" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True">
             <Grid.LayoutTransform>
                 <ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1" />
             </Grid.LayoutTransform>
@@ -43,24 +43,29 @@
                 </ItemsControl.ItemContainerStyle>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type models:BoxAnnotation}">
-                        <Rectangle Width="{Binding Width}" Height="{Binding Height}"
-                                   Stroke="{Binding ColorHex, Converter={StaticResource HexToBrush}}"
+                        <Grid Width="{Binding Width}" Height="{Binding Height}">
+                        <Rectangle Stroke="{Binding ColorHex, Converter={StaticResource HexToBrush}}"
                                    SnapsToDevicePixels="True">
                             <Rectangle.Style>
                                 <Style TargetType="Rectangle">
                                     <Setter Property="StrokeThickness" Value="{Binding StrokeThickness, ElementName=Self}" />
+                                    <!-- 선이 작은 세포의 가장자리를 덮지 않도록 박스 바깥쪽에 그린다 -->
+                                    <Setter Property="Margin" Value="{Binding StrokeMargin, ElementName=Self}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsPredicted}" Value="True">
                                             <Setter Property="StrokeDashArray" Value="3 2" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                            <!-- 선택: 안을 칠하지 않고(세포가 가려지지 않게) 굵은 실선으로 구분한다. 미확정 점선보다 우선 -->
                                             <Setter Property="StrokeThickness" Value="{Binding SelectedStrokeThickness, ElementName=Self}" />
-                                            <Setter Property="Fill" Value="#30FFFFFF" />
+                                            <Setter Property="StrokeDashArray" Value="{x:Null}" />
+                                            <Setter Property="Margin" Value="{Binding SelectedStrokeMargin, ElementName=Self}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Rectangle.Style>
                         </Rectangle>
+                        </Grid>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -69,7 +74,15 @@
             <Canvas x:Name="Overlay" Background="Transparent"
                     MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
                     MouseMove="Overlay_MouseMove"
-                    MouseLeftButtonUp="Overlay_MouseLeftButtonUp">
+                    MouseLeftButtonUp="Overlay_MouseLeftButtonUp"
+                    LostMouseCapture="Overlay_LostMouseCapture">
+                <!-- 선택 박스의 크기 조절 손잡이(모서리 표시). 실제 판정은 변 전체에서 한다 -->
+                <Canvas x:Name="Handles" IsHitTestVisible="False" Visibility="Collapsed">
+                    <Rectangle Fill="White" Stroke="Black" />
+                    <Rectangle Fill="White" Stroke="Black" />
+                    <Rectangle Fill="White" Stroke="Black" />
+                    <Rectangle Fill="White" Stroke="Black" />
+                </Canvas>
                 <Rectangle x:Name="Rubber" Visibility="Collapsed"
                            Stroke="Cyan" StrokeDashArray="2 2" StrokeThickness="1" />
             </Canvas>

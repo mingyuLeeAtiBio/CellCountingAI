@@ -43,6 +43,8 @@ public static class ProjectStore
         public List<LabelClass> Classes { get; set; } = [];
         public CaptureSettings Capture { get; set; } = new();
         public PreprocessSettings Preprocess { get; set; } = new();
+        /// <summary>모델 경로도 이미지처럼 프로젝트 파일 기준 상대경로로 저장한다.</summary>
+        public AutoLabelSettings AutoLabel { get; set; } = new();
         public List<ImageDto> Images { get; set; } = [];
     }
 
@@ -52,6 +54,11 @@ public static class ProjectStore
         var dto = new ProjectDto
         {
             Name = p.Name, FormatVersion = p.FormatVersion, Classes = p.Classes, Capture = p.Capture, Preprocess = p.Preprocess,
+            AutoLabel = new AutoLabelSettings
+            {
+                DetectorPath = string.IsNullOrWhiteSpace(p.AutoLabel.DetectorPath) ? "" : Path.GetRelativePath(dir, p.AutoLabel.DetectorPath),
+                ConfThreshold = p.AutoLabel.ConfThreshold,
+            },
             Images = p.Images.Select(i => new ImageDto
             {
                 Path = Path.GetRelativePath(dir, i.Path), Width = i.Width, Height = i.Height,
@@ -70,7 +77,8 @@ public static class ProjectStore
                   ?? throw new InvalidDataException("프로젝트 파일을 읽을 수 없습니다.");
         var classes = dto.Classes.Count > 0 ? dto.Classes : LabelClass.DefaultTrypanBlue();
         var colorById = classes.ToDictionary(c => c.Id, c => c.ColorHex);
-        var p = new LabelProject { Name = dto.Name, FormatVersion = dto.FormatVersion, Classes = classes, Capture = dto.Capture, Preprocess = dto.Preprocess };
+        var p = new LabelProject { Name = dto.Name, FormatVersion = dto.FormatVersion, Classes = classes, Capture = dto.Capture, Preprocess = dto.Preprocess, AutoLabel = dto.AutoLabel };
+        if (!string.IsNullOrWhiteSpace(p.AutoLabel.DetectorPath)) p.AutoLabel.DetectorPath = Path.GetFullPath(Path.Combine(dir, p.AutoLabel.DetectorPath));
         foreach (var i in dto.Images)
         {
             var item = new ImageItem

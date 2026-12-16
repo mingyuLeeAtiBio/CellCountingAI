@@ -7,7 +7,8 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
-        Title="{Binding Title}" Height="860" Width="1400" WindowStartupLocation="CenterScreen">
+        Title="{Binding Title}" Height="860" Width="1400" MinWidth="960" MinHeight="600"
+        WindowStartupLocation="Manual" WindowState="Maximized">
     <Window.InputBindings>
         <KeyBinding Modifiers="Ctrl" Key="S" Command="{Binding SaveProjectCommand}" />
         <KeyBinding Modifiers="Ctrl" Key="O" Command="{Binding OpenProjectCommand}" />

@@ -63,6 +63,9 @@
                               Background="#2A2A2A"
                               ToolTip="{Binding Confidence, StringFormat='신뢰도 {0:F2}  (더블클릭: 캔버스에서 확대)'}">
                             <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4" Padding="3,0" Background="#B0000000" Visibility="{Binding ThumbnailShrunk, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="축소" FontSize="10" Foreground="#F1C40F" />
+                            </Border>
                             <!-- 미확정 예측은 점선 테두리 -->
                             <Rectangle Stroke="White" StrokeDashArray="2 2" StrokeThickness="1.2"
                                        Visibility="{Binding IsPredicted, Converter={StaticResource BoolToVis}}" />

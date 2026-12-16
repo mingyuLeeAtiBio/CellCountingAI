@@ -40,6 +40,9 @@
                     <Grid Width="{Binding ThumbnailSize, ElementName=Self}" Height="{Binding ThumbnailSize, ElementName=Self}" Background="#2A2A2A">
                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
                         <Rectangle x:Name="Frame" StrokeThickness="3" Stroke="{Binding ColorHex, Converter={StaticResource HexToBrush}}" />
+                        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4" Padding="3,0" Background="#B0000000" Visibility="{Binding ThumbnailShrunk, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="축소" FontSize="10" Foreground="#F1C40F" />
+                        </Border>
                     </Grid>
                 </Border>
                 <DataTemplate.Triggers>

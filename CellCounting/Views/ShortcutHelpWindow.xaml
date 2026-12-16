@@ -38,13 +38,17 @@
         </DataTemplate>
     </Window.Resources>
 
-    <StackPanel Margin="20,10,20,16">
+    <DockPanel Margin="20,10,0,16">
+    <Button DockPanel.Dock="Bottom" Content="닫기 (Esc)" Command="Close" HorizontalAlignment="Right" Padding="16,5" Margin="0,12,20,0" IsDefault="True" />
+    <!-- 화면이 낮으면 창 높이가 제한되므로 내용만 스크롤하고 닫기 버튼은 항상 보이게 한다 -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="0,0,20,0">
         <TextBlock TextWrapping="Wrap" Foreground="#444" Margin="0,4,0,0">
-            후보 박스는 '미확정'(흰 점선)으로 만들어집니다. 아래쪽 갤러리를 한 번 클릭한 뒤 숫자키로 하나씩 판정하세요.
-            판정하면 다음 미확정 박스로 자동으로 넘어갑니다.
+            후보 박스는 '미확정'(흰 점선)으로 만들어집니다. 이미지에서 확대된 세포를 보며 숫자키로 하나씩 판정하세요.
+            판정하면 다음 미확정 세포로 자동으로 넘어갑니다.
         </TextBlock>
 
-        <TextBlock Style="{StaticResource Section}">갤러리에서 판정하기 (갤러리에 포커스가 있을 때)</TextBlock>
+        <TextBlock Style="{StaticResource Section}">판정하기 (이미지나 갤러리를 클릭한 상태)</TextBlock>
         <ItemsControl x:Name="GalleryKeys" ItemTemplate="{StaticResource Row}" />
 
         <TextBlock Style="{StaticResource Section}">프레임과 제안</TextBlock>
@@ -55,7 +59,7 @@
 
         <TextBlock Style="{StaticResource Section}">테두리 표시</TextBlock>
         <ItemsControl x:Name="Legend" ItemTemplate="{StaticResource Row}" />
-
-        <Button Content="닫기 (Esc)" Command="Close" HorizontalAlignment="Right" Padding="16,5" Margin="0,16,0,0" IsDefault="True" />
     </StackPanel>
+    </ScrollViewer>
+    </DockPanel>
 </Window>

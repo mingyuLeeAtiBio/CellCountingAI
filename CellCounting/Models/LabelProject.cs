@@ -10,6 +10,17 @@ public sealed class LabelProject
     public CaptureSettings Capture { get; set; } = new();
     /// <summary>ROI 크롭·배경 보정·후보 박스 설정. FormatVersion 2 부터.</summary>
     public PreprocessSettings Preprocess { get; set; } = new();
+    /// <summary>라벨링 탭의 자동 라벨(P)이 쓰는 모델. 추론 탭의 모델과 별개다.</summary>
+    public AutoLabelSettings AutoLabel { get; set; } = new();
+}
+
+/// <summary>자동 라벨 설정. 프로젝트에 저장된다.</summary>
+public sealed partial class AutoLabelSettings : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
+{
+    /// <summary>검출기 ONNX 경로. 비어 있으면 처음 쓸 때 묻는다.</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] private string _detectorPath = "";
+    /// <summary>이 신뢰도 이상인 검출만 제안한다.</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] private float _confThreshold = 0.25f;
 }
 
 /// <summary>촬영/광학 파라미터. 농도(cells/mL) 환산에 사용.</summary>

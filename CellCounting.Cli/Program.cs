@@ -36,6 +36,7 @@ if (args.Length > 0 && args[0] == "preprocess")
         CandidateSensitivity = double.Parse(Opt("--k") ?? "4", inv),
         CandidateMinSizePx = double.Parse(Opt("--min-size") ?? "0", inv),   // 후보 박스 긴 변의 최소/최대(px), 0 = 자동
         CandidateMaxSizePx = double.Parse(Opt("--max-size") ?? "0", inv),
+        CandidatePaddingPx = int.Parse(Opt("--pad") ?? "1", inv),            // 세포 윤곽과 박스 사이 여백(px)
         ContrastGain = double.Parse(Opt("--contrast") ?? "1", inv),
         DeadBlueRatioDelta = double.Parse(Opt("--dead-blue") ?? "0.04", inv),
         DeadRedDrop = double.Parse(Opt("--dead-red") ?? "0.10", inv),
@@ -54,7 +55,7 @@ if (args.Length > 0 && args[0] == "preprocess")
     var cands = Preprocessor.FindCandidates(pre.Image, settings.CellDiameterPx, settings.CandidateSensitivity, out var candInfo,
         deadBlueRatioDelta: settings.DeadRule == DeadRule.BlueRatio ? settings.DeadBlueRatioDelta : 0, deadRedDrop: settings.DeadRedDrop,
         brightCoreMin: settings.DeadRule == DeadRule.BrightCore ? settings.BrightCoreMin : 0,
-        minSizePx: settings.CandidateMinSizePx, maxSizePx: settings.CandidateMaxSizePx);
+        minSizePx: settings.CandidateMinSizePx, maxSizePx: settings.CandidateMaxSizePx, paddingPx: settings.CandidatePaddingPx);
     sw0.Stop();
     var shown = Preprocessor.EnhanceContrast(pre.Image, settings.ContrastGain);
     ImageUtils.SavePng(Preprocessor.DrawBoxes(shown, cands, id =>

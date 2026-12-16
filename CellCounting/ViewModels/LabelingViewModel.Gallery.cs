@@ -116,8 +116,16 @@ public sealed partial class LabelingViewModel
         _main.Status = $"{before.Count}개 박스 → {cls.Name}";
     }
 
+    /// <summary>선택한 박스의 클래스 이름(오른쪽 패널 표시용). 선택이 없으면 빈 문자열.</summary>
+    public string SelectedBoxClassName => SelectedBox is not { } b ? ""
+        : b.IsUnlabeled ? UnlabeledClass.Name
+        : Classes.FirstOrDefault(c => c.Id == b.ClassId)?.Name ?? $"class {b.ClassId}";
+
+    partial void OnSelectedBoxChanged(BoxAnnotation? value) => OnPropertyChanged(nameof(SelectedBoxClassName));
+
     private void AfterLabelsChanged()
     {
+        OnPropertyChanged(nameof(SelectedBoxClassName));
         _main.MarkDirty();
         UpdateSummary();
         if (ShowDisagreementsOnly) RebuildGallery();
@@ -158,6 +166,24 @@ public sealed partial class LabelingViewModel
             if (!IsLabeled(b) && !ReferenceEquals(b, current)) return b;
         }
         return null;
+    }
+
+    // ---------- 전체 보기 / 확대 ----------
+
+    /// <summary>true = 프레임 전체 보기, false(기본) = 선택한 박스를 확대해 따라간다.</summary>
+    [ObservableProperty] private bool _isOverview;
+
+    /// <summary>전체 보기와 확대를 오간다(F). 선택이 없으면 이미 전체가 보이는 상태이므로 첫 미확정 박스를 골라 확대한다.</summary>
+    [RelayCommand]
+    private void ToggleOverview()
+    {
+        if (SelectedBox is null)
+        {
+            var first = GalleryItems.FirstOrDefault(b => !IsLabeled(b)) ?? GalleryItems.FirstOrDefault();
+            if (first is null) return;
+            IsOverview = false; SelectedBox = first;
+        }
+        else IsOverview = !IsOverview;
     }
 
     // ---------- 이동 ----------

@@ -58,6 +58,8 @@ public sealed partial class LabelingViewModel : ObservableObject
     {
         _main = main;
         _pre = main.Project.Preprocess;
+        _auto = main.Project.AutoLabel;
+        _auto.PropertyChanged += OnAutoChanged;
         HookSettings(_pre);
         Images.CollectionChanged += (_, _) => NotifyCounts();
     }
@@ -70,6 +72,7 @@ public sealed partial class LabelingViewModel : ObservableObject
         foreach (var c in p.Classes.OrderBy(c => c.Id)) Classes.Add(c);
         SelectedClass = Classes.FirstOrDefault();
         if (!ReferenceEquals(Pre, p.Preprocess)) { UnhookSettings(Pre); Pre = p.Preprocess; HookSettings(Pre); }
+        AttachAuto(p.AutoLabel);
         _undo.Clear();
         CurrentImage = Images.FirstOrDefault();
         RebuildBins();   // CurrentImage 가 바뀌지 않았어도 클래스 목록이 바뀌었을 수 있다
@@ -90,11 +93,45 @@ public sealed partial class LabelingViewModel : ObservableObject
         foreach (var b in _binSet.Bins) GalleryBins.Add(b);
     }
 
+    /// <summary>썸네일 칸 한 변(화면 단위). 썸네일은 원본 픽셀이라 바꿔도 다시 만들지 않는다.</summary>
+    [ObservableProperty] private double _thumbnailSize = 72;
+    /// <summary>false(기본) = 모든 썸네일을 같은 배율로, true = 박스마다 칸에 꽉 차게.</summary>
+    [ObservableProperty] private bool _fitThumbnails;
+
+    partial void OnFitThumbnailsChanged(bool value) => RefreshAllThumbnails();
+
+    /// <summary>같은 배율 보기에서 한 칸이 담는 원본 픽셀 수. 0 이면 아직 정하지 않았다.</summary>
+    private int _thumbnailWindowPx;
+    /// <summary>대표 세포 크기의 약 2배(원본 px). 캔버스 자동 확대의 기본 배율에 쓴다. 0 이면 아직 박스가 없다.</summary>
+    public int CellWindowPx => _thumbnailWindowPx;
+
+    /// <summary>
+    /// 프로젝트 전체 박스 긴 변의 중앙값으로 배율을 정한다(프레임을 넘겨도 배율이 거의 일정하게).
+    /// 뭉치나 파편으로 판정된 박스는 세포 크기가 아니므로 뺀다.
+    /// </summary>
+    private int ComputeThumbnailWindow()
+    {
+        var notCell = Classes.Where(c => c.Role == ViabilityRole.None).Select(c => c.Id).ToHashSet();
+        var all = Images.SelectMany(i => i.Boxes).ToList();
+        var cells = all.Where(b => !notCell.Contains(b.ClassId)).ToList();
+        var sides = (cells.Count > 0 ? cells : all).Select(b => Math.Max(b.Width, b.Height)).Order().ToList();
+        return sides.Count == 0 ? 0 : Math.Max(8, (int)Math.Ceiling(sides[sides.Count / 2] * BoxThumbnailer.WindowPerCell));
+    }
+
+    /// <summary>배율을 다시 정하고 현재 이미지의 썸네일을 모두 만든다.</summary>
+    private void RefreshAllThumbnails()
+    {
+        _thumbnailWindowPx = ComputeThumbnailWindow();
+        if (CurrentImage != null) RefreshThumbnails(CurrentImage.Boxes);
+    }
+
     /// <summary>현재 표시 비트맵 기준으로 박스 썸네일을 (다시) 만든다.</summary>
     private void RefreshThumbnails(IEnumerable<BoxAnnotation> boxes)
     {
-        var bmp = CurrentBitmap; var off = ViewOffset;
-        foreach (var b in boxes) b.Thumbnail = bmp is null ? null : BoxThumbnailer.Make(bmp, off, b);
+        if (_thumbnailWindowPx == 0) _thumbnailWindowPx = ComputeThumbnailWindow();
+        var bmp = CurrentBitmap; var off = ViewOffset; var window = FitThumbnails ? 0 : _thumbnailWindowPx;
+        foreach (var b in boxes)
+            (b.Thumbnail, b.ThumbnailShrunk) = bmp is null ? (null, false) : BoxThumbnailer.MakeForGallery(bmp, off, b, window);
     }
 
     partial void OnCurrentImageChanged(ImageItem? oldValue, ImageItem? newValue)
@@ -131,7 +168,7 @@ public sealed partial class LabelingViewModel : ObservableObject
         UpdateSummary();
         NotifyCounts();
         if (!ReferenceEquals(s, CurrentImage?.Boxes)) return;
-        if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems != null) RefreshThumbnails(e.NewItems.OfType<BoxAnnotation>());
+        if (!_bulkEdit && e.Action == NotifyCollectionChangedAction.Add && e.NewItems != null) RefreshThumbnails(e.NewItems.OfType<BoxAnnotation>());
         if (!_bulkEdit) RebuildGallery();
     }
 
@@ -187,6 +224,7 @@ public sealed partial class LabelingViewModel : ObservableObject
             case nameof(PreprocessSettings.CandidateSensitivity):
             case nameof(PreprocessSettings.CandidateMinSizePx):
             case nameof(PreprocessSettings.CandidateMaxSizePx):
+            case nameof(PreprocessSettings.CandidatePaddingPx):
             case nameof(PreprocessSettings.DeadRule):
             case nameof(PreprocessSettings.BrightCoreMin):
             case nameof(PreprocessSettings.DeadBlueRatioDelta):
@@ -238,7 +276,7 @@ public sealed partial class LabelingViewModel : ObservableObject
             _corrected = res.Image; _currentRoi = res.Roi;
             CurrentBitmap = view;
             ViewOffset = new Point(res.Roi.X, res.Roi.Y);
-            RefreshThumbnails(img.Boxes);
+            RefreshAllThumbnails();
             var full = res.Roi.X == 0 && res.Roi.Y == 0 && res.Roi.Width == raw.Width && res.Roi.Height == raw.Height;
             RoiText = !settings.Enabled ? "전처리 꺼짐(원본)"
                 : (full ? "ROI: 전체" : $"ROI: {res.Roi}") + (res.BackgroundCorrected ? $" | 배경 {settings.Background}" : " | 배경 보정 없음");
@@ -282,14 +320,31 @@ public sealed partial class LabelingViewModel : ObservableObject
 
     private bool CanPropose() => CurrentImage != null && !IsBusy;
 
-    /// <summary>배경 편차 블롭으로 후보 박스를 제안한다(점선). 기존 미확정 예측은 지우고 다시 만든다.</summary>
+    /// <summary>
+    /// 후보가 이미 판정한 세포와 같은 것인지. 크기를 고쳤거나 손으로 그린 박스와도 맞도록 세 가지 중 하나면 같은 것으로 본다:
+    /// 후보 중심이 판정 박스 안, IoU 0.3 이상, 후보 면적의 절반 이상이 판정 박스들로 덮임(판정한 세포들을 하나로 묶은 덩어리 후보).
+    /// </summary>
+    public static bool IsAlreadyJudged(Detection d, IReadOnlyList<BoxAnnotation> judged)
+    {
+        double cx = (d.X1 + d.X2) / 2.0, cy = (d.Y1 + d.Y2) / 2.0, covered = 0;
+        foreach (var b in judged)
+        {
+            if (cx >= b.X && cx <= b.X + b.Width && cy >= b.Y && cy <= b.Y + b.Height) return true;
+            var inter = Math.Max(0, Math.Min(d.X2, b.X + b.Width) - Math.Max(d.X1, b.X)) * Math.Max(0, Math.Min(d.Y2, b.Y + b.Height) - Math.Max(d.Y1, b.Y));
+            if (inter >= 0.3 * (d.Area + b.Width * b.Height - inter)) return true;
+            covered += inter;
+        }
+        return covered >= 0.5 * d.Area;
+    }
+
+    /// <summary>배경 편차 블롭으로 후보 박스를 제안한다(점선). 기존 미확정 예측은 지우고 다시 만들며, 판정한 세포는 건너뛴다.</summary>
     [RelayCommand(CanExecute = nameof(CanPropose))]
     private async Task ProposeCandidatesAsync()
     {
         var img = CurrentImage; var src = _corrected; var roi = _currentRoi;
         if (img is null || src is null) return;
         var d = Pre.CellDiameterPx; var k = Pre.CandidateSensitivity;
-        var minSize = Pre.CandidateMinSizePx; var maxSize = Pre.CandidateMaxSizePx;
+        var minSize = Pre.CandidateMinSizePx; var maxSize = Pre.CandidateMaxSizePx; var padding = Pre.CandidatePaddingPx;
         if (minSize > 0 && maxSize > 0 && minSize > maxSize)
         {
             MessageBox.Show($"후보 박스 최소 크기({minSize:F0}px)가 최대 크기({maxSize:F0}px)보다 큽니다. 값을 고쳐 주세요.", "후보 박스 크기", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -305,10 +360,12 @@ public sealed partial class LabelingViewModel : ObservableObject
         {
             var (dets, cinfo) = await Task.Run(() =>
             {
-                var found = Preprocessor.FindCandidates(src, d, k, out var ci, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop, brightMin, minSize, maxSize);
+                var found = Preprocessor.FindCandidates(src, d, k, out var ci, ids.live, ids.dead, ids.cluster, ids.debris, blueDelta, redDrop, brightMin, minSize, maxSize, padding);
                 return (PreprocessPipeline.FromRoi(found, roi), ci);
             });
             if (CurrentImage != img) return;
+            var judged = img.Boxes.Where(IsLabeled).ToList();
+            var skipped = dets.RemoveAll(x => IsAlreadyJudged(x, judged));
             _bulkEdit = true;
             try
             {
@@ -316,13 +373,15 @@ public sealed partial class LabelingViewModel : ObservableObject
                 AddPredicted(img, dets, asUnlabeled: true);   // 클래스는 사람이 정한다. 규칙의 추정은 숨겨서 저장만 한다.
             }
             finally { _bulkEdit = false; }
+            RefreshAllThumbnails();
             RebuildGallery(); UpdateSummary();
-            SelectedBox = GalleryItems.FirstOrDefault();
+            SelectedBox = GalleryItems.FirstOrDefault(b => !IsLabeled(b)) ?? GalleryItems.FirstOrDefault();   // 판정한 박스를 덮어쓰지 않게
             var sizeNote = cinfo.AutoSize ? $"세포 크기 약 {cinfo.CellSizePx:F0}px 로 자동 추정" : $"세포 크기 {cinfo.CellSizePx:F0}px(설정값)";
             var splitNote = cinfo.Split > 0 ? $", 붙은 덩어리 {cinfo.Split}개 분리" : "";
+            if (skipped > 0) splitNote += $", 이미 판정한 세포 {skipped}개 건너뜀";
             if (minSize > 0 || maxSize > 0)
                 splitNote += $", 크기 제한 {(minSize > 0 ? $"{minSize:F0}" : "자동")}~{(maxSize > 0 ? $"{maxSize:F0}" : "자동")}px";
-            _main.Status = $"후보 박스 {dets.Count}개 제안 (점선). {sizeNote}{splitNote}. 갤러리에서 숫자키로 판정하세요 (F1: 단축키).";
+            _main.Status = $"후보 박스 {dets.Count}개 제안 (점선). {sizeNote}{splitNote}. 숫자키로 판정하세요 (F1: 단축키).";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "후보 박스 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
         finally { IsBusy = false; }
@@ -478,38 +537,20 @@ public sealed partial class LabelingViewModel : ObservableObject
         if (CurrentImage.IsDone && CanNext()) NextImage();
     }
 
-    public void OnBoxCreated(BoxAnnotation box) { /* 캔버스가 Boxes 에 직접 추가 → CollectionChanged 로 처리됨 */ }
-
-    // ---------- 모델 보조 라벨링 ----------
-
-    private bool CanAutoLabel() => CurrentImage != null && !IsBusy;
-
-    [RelayCommand(CanExecute = nameof(CanAutoLabel))]
-    private async Task AutoLabelAsync()
+    /// <summary>캔버스에서 박스 크기를 바꾼 뒤: 썸네일을 새로 만들고 Ctrl+Z 로 되돌릴 수 있게 한다. 갤러리 순서는 바꾸지 않는다.</summary>
+    public void OnBoxResized(BoxAnnotation box, Rect before)
     {
-        if (CurrentImage is null || _raw is null) return;
-        var det = _main.Inference.Detector;
-        if (det is null)
+        PushUndo("박스 크기 변경", () =>
         {
-            MessageBox.Show("추론 탭에서 먼저 ONNX 모델을 불러오세요.", "모델 없음", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        IsBusy = true;
-        try
-        {
-            var img = CurrentImage; var bmp = ImageUtils.FromBgr24(_raw);
-            var (key, frames) = SampleFramesOf(img);
-            var (dets, _, _) = await Task.Run(() => _main.Inference.RunPipeline(bmp, img.Roi, key, frames));
-            _bulkEdit = true;
-            try { AddPredicted(img, dets, asUnlabeled: HideModelSuggestions); } finally { _bulkEdit = false; }
-            RebuildGallery(); UpdateSummary();
-            _main.Status = HideModelSuggestions
-                ? $"자동 라벨: {dets.Count}개 박스를 미확정으로 추가했습니다. 갤러리에서 숫자키로 판정하세요."
-                : $"자동 라벨: {dets.Count}개 제안 (점선). 확인 후 '예측 확정'을 누르세요.";
-        }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "자동 라벨 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
-        finally { IsBusy = false; }
+            box.X = before.X; box.Y = before.Y; box.Width = before.Width; box.Height = before.Height;
+            if (CurrentImage?.Boxes.Contains(box) == true) RefreshThumbnails([box]);
+        });
+        RefreshThumbnails([box]);
+        AfterLabelsChanged();
+        _main.Status = $"박스 크기 {before.Width:F0} × {before.Height:F0} → {box.Width:F0} × {box.Height:F0} px (Ctrl+Z: 되돌리기)";
     }
+
+    public void OnBoxCreated(BoxAnnotation box) { /* 캔버스가 Boxes 에 직접 추가 → CollectionChanged 로 처리됨 */ }
 
     // ---------- 내보내기 ----------
 

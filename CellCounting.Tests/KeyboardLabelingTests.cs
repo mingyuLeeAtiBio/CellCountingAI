@@ -73,6 +73,20 @@ public class KeyboardLabelingTests
     }
 
     [Fact]
+    public void SelectedBoxClassName_FollowsSelectionLabelAndUndo()
+    {
+        var (_, vm, _, _) = Make();
+        vm.SelectedBox = null; Assert.Equal("", vm.SelectedBoxClassName);
+        vm.SelectedBox = vm.GalleryItems[0]; Assert.Equal("미확정", vm.SelectedBoxClassName);
+        var raised = 0; vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.SelectedBoxClassName)) raised++; };
+        vm.SelectClassCommand.Execute(1);               // 선택은 그대로, 클래스만 바뀐다
+        Assert.Equal("dead", vm.SelectedBoxClassName); Assert.Equal(1, raised);
+        vm.UndoCommand.Execute(null);
+        Assert.Equal("미확정", vm.SelectedBoxClassName); Assert.Equal(2, raised);
+        Assert.Equal([1, 2, 3, 4], vm.Classes.Select(c => c.KeyNumber));
+    }
+
+    [Fact]
     public void LabelSelected_WithNothingSelected_OnlySelects()
     {
         var (_, vm, _, _) = Make();

@@ -11,6 +11,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // 최대화로 시작한다. 최대화를 풀었을 때의 크기도 작업 영역(작업 표시줄 제외)을 넘지 않게 한다.
+        // 1920×1080 에 배율 125% 면 쓸 수 있는 높이가 816 이라 고정 860 은 잘린다.
+        var area = SystemParameters.WorkArea;
+        Width = Math.Max(MinWidth, Math.Min(Width, area.Width * 0.92));
+        Height = Math.Max(MinHeight, Math.Min(Height, area.Height * 0.92));
+        // CenterScreen 은 최대화로 시작하면 풀었을 때의 위치에 적용되지 않으므로 직접 가운데에 둔다
+        Left = area.Left + Math.Max(0, (area.Width - Width) / 2); Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
         DataContext = _vm;
         Loaded += (_, _) => ApplyStartupArgs(Environment.GetCommandLineArgs().Skip(1).ToArray());
     }

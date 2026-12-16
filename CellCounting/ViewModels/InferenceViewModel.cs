@@ -138,23 +138,14 @@ public sealed partial class InferenceViewModel : ObservableObject
         string? sampleKey = null, IReadOnlyList<string>? sampleFrames = null)
     {
         if (Detector is null) throw new InvalidOperationException("검출기가 로드되지 않았습니다.");
-        Detector.ConfThreshold = ConfThreshold; Detector.NmsIoU = NmsIoU;
-        Detector.NmsContainment = NmsContainment;
-        Detector.ContainmentGroup = DetectionFilters.ContainmentGroups(Classes);
-        var raw = ImageUtils.ToBgr24(bitmap);
-        var pre = _main.Preprocess.Run(raw, storedRoi, sampleKey, sampleFrames);
-        var dets = Detector.Detect(pre.Image);
-        var note = "";
-        if (SizeFilterEnabled)
+        var options = new DetectionRunner.Options
         {
-            var f = DetectionFilters.BySize(dets, Classes, SizeReferencePx);
-            dets = f.Kept;
-            note = f.ReferencePx <= 0 ? "크기 필터: 세포 검출이 적어 적용 안 함"
-                : $"크기 필터: 기준 {f.ReferencePx:F0}px ({(f.Auto ? "자동" : "수동")}), {f.Removed}개 제거";
-        }
-        _lastFilterNote = note;
-        if (Classifier != null) dets = Classifier.Reclassify(pre.Image, dets);
-        return (PreprocessPipeline.FromRoi(dets, pre.Roi), pre.Roi, pre.ChannelSpanPx);
+            ConfThreshold = ConfThreshold, NmsIoU = NmsIoU, NmsContainment = NmsContainment,
+            SizeFilter = SizeFilterEnabled, SizeReferencePx = SizeReferencePx,
+        };
+        var r = DetectionRunner.Run(Detector, Classifier, _main.Preprocess, Classes, options, bitmap, storedRoi, sampleKey, sampleFrames);
+        _lastFilterNote = r.FilterNote;
+        return (r.Detections, r.Roi, r.SpanPx);
     }
 
     private volatile string _lastFilterNote = "";

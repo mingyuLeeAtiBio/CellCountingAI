@@ -54,7 +54,10 @@ public partial class BoxGallery : UserControl
 
     private static void Run(ICommand? cmd, object? param = null) { if (cmd?.CanExecute(param) == true) cmd.Execute(param); }
 
-    private void List_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void List_PreviewKeyDown(object sender, KeyEventArgs e) => HandleLabelKey(e);
+
+    /// <summary>판정 키를 처리한다. 캔버스에 포커스가 있을 때도 화면이 이 메서드를 불러 같은 키가 같은 동작을 한다.</summary>
+    public void HandleLabelKey(KeyEventArgs e)
     {
         var mods = Keyboard.Modifiers;
         if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) return;   // Ctrl+Z 등은 화면 단축키에 맡긴다

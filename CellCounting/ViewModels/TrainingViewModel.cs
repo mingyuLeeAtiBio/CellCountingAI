@@ -119,7 +119,7 @@ public sealed partial class TrainingViewModel : ObservableObject
     private void UseInInference()
     {
         if (!File.Exists(LastOnnxPath)) { MessageBox.Show("내보낸 ONNX 가 없습니다."); return; }
-        if (LastOnnxPath.EndsWith("_cls.onnx", StringComparison.OrdinalIgnoreCase) || LastOnnxPath.Contains("classifier", StringComparison.OrdinalIgnoreCase))
+        if (IsClassifierModel(LastOnnxPath))
             _main.Inference.ClassifierPath = LastOnnxPath;
         else
             _main.Inference.DetectorPath = LastOnnxPath;
@@ -128,6 +128,19 @@ public sealed partial class TrainingViewModel : ObservableObject
 
     [RelayCommand]
     private void ClearLog() => Log.Clear();
+
+    private static bool IsClassifierModel(string path)
+        => path.EndsWith("_cls.onnx", StringComparison.OrdinalIgnoreCase) || path.Contains("classifier", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>방금 학습한 검출기를 라벨링 탭의 자동 라벨(P) 모델로 지정한다. 추론 탭은 건드리지 않는다.</summary>
+    [RelayCommand]
+    private void UseInLabeling()
+    {
+        if (!File.Exists(LastOnnxPath)) { MessageBox.Show("내보낸 ONNX 가 없습니다."); return; }
+        if (IsClassifierModel(LastOnnxPath)) { MessageBox.Show("자동 라벨에는 검출기 모델이 필요합니다. 방금 만든 것은 분류기입니다."); return; }
+        _main.Labeling.Auto.DetectorPath = LastOnnxPath;
+        _main.Status = $"자동 라벨 모델로 지정: {LastOnnxPath}";
+    }
 
     private async Task RunScriptAsync(string scriptName, string[] args, string stageName)
     {

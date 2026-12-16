@@ -11,6 +11,7 @@ namespace CellCounting.Controls;
 /// <summary>
 /// 이미지 위에 바운딩박스를 그리고 선택/삭제하는 라벨링 캔버스.
 ///  - 드래그: 새 박스 (CurrentClass 로 생성)
+///  - 선택한 박스의 변/모서리 드래그: 크기 조절 (Esc 로 취소)
 ///  - 클릭: 박스 선택 (가장 작은 박스 우선)
 ///  - Delete: 선택 박스 삭제
 ///  - Ctrl+휠: 확대/축소
@@ -42,6 +43,14 @@ public partial class AnnotationCanvas : UserControl
     public static readonly DependencyProperty SelectedStrokeThicknessProperty =
         DependencyProperty.Register(nameof(SelectedStrokeThickness), typeof(double), typeof(AnnotationCanvas), new PropertyMetadata(3.0));
 
+    public static readonly DependencyProperty SelectedStrokeMarginProperty =
+        DependencyProperty.Register(nameof(SelectedStrokeMargin), typeof(Thickness), typeof(AnnotationCanvas), new PropertyMetadata(new Thickness(-3)));
+
+    public static readonly DependencyProperty StrokeMarginProperty =
+        DependencyProperty.Register(nameof(StrokeMargin), typeof(Thickness), typeof(AnnotationCanvas), new PropertyMetadata(new Thickness(-1.5)));
+
+    public Thickness StrokeMargin { get => (Thickness)GetValue(StrokeMarginProperty); set => SetValue(StrokeMarginProperty, value); }
+    public Thickness SelectedStrokeMargin { get => (Thickness)GetValue(SelectedStrokeMarginProperty); set => SetValue(SelectedStrokeMarginProperty, value); }
     public BitmapSource? ImageSource { get => (BitmapSource?)GetValue(ImageSourceProperty); set => SetValue(ImageSourceProperty, value); }
     public ObservableCollection<BoxAnnotation>? Boxes { get => (ObservableCollection<BoxAnnotation>?)GetValue(BoxesProperty); set => SetValue(BoxesProperty, value); }
     public BoxAnnotation? SelectedBox { get => (BoxAnnotation?)GetValue(SelectedBoxProperty); set => SetValue(SelectedBoxProperty, value); }
@@ -54,6 +63,15 @@ public partial class AnnotationCanvas : UserControl
 
     /// <summary>사용자가 새 박스를 그렸을 때.</summary>
     public event EventHandler<BoxAnnotation>? BoxCreated;
+
+    /// <summary>사용자가 박스 크기를 바꿨을 때. Before 는 바꾸기 전 위치와 크기(원본 좌표).</summary>
+    public event EventHandler<(BoxAnnotation Box, Rect Before)>? BoxResized;
+
+    private BoxAnnotation? _resizing;
+    private ResizeEdges _edges;
+    private Rect _resizeFrom;
+    /// <summary>화면에서 이보다 작게 보이는 박스는 손잡이를 숨긴다(전체 보기에서 세포를 가리거나 새 박스 그리기를 방해하지 않게).</summary>
+    private const double MinResizeScreenPx = 24;
 
     private Point _dragStart;
     private bool _dragging;
@@ -82,12 +100,16 @@ public partial class AnnotationCanvas : UserControl
     {
         var c = (AnnotationCanvas)d; var p = (Point)e.NewValue;
         c.BoxTranslate.X = -p.X; c.BoxTranslate.Y = -p.Y;
+        c.UpdateHandles();
     }
 
     private static void OnSelectedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (e.OldValue is BoxAnnotation o) o.IsSelected = false;
-        if (e.NewValue is BoxAnnotation n) n.IsSelected = true;
+        var c = (AnnotationCanvas)d;
+        c.CancelResize();   // 끄는 중에 선택이 바뀌면(숫자키 판정 등) 바꾸던 크기는 버린다
+        if (e.OldValue is BoxAnnotation o) { o.IsSelected = false; o.PropertyChanged -= c.OnSelectedBoxMoved; }
+        if (e.NewValue is BoxAnnotation n) { n.IsSelected = true; n.PropertyChanged += c.OnSelectedBoxMoved; }
+        c.UpdateHandles();
     }
 
     private static void OnZoomChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -98,7 +120,20 @@ public partial class AnnotationCanvas : UserControl
         // 화면상 선 굵기를 일정하게 유지
         c.StrokeThickness = 1.5 / z;
         c.SelectedStrokeThickness = 3.0 / z;
+        c.StrokeMargin = new Thickness(-1.5 / z);
+        c.SelectedStrokeMargin = new Thickness(-3.0 / z);
+        c.UpdateHandles();
     }
+
+    /// <summary>사용자가 아니라 코드(화면 맞춤, 선택 따라가기)가 배율을 바꾸는 중인지.</summary>
+    public bool IsAutoZooming { get; private set; }
+    /// <summary>드래그로 새 박스를 만드는 중인지. 이때의 선택 변경은 화면을 움직이지 않아야 한다.</summary>
+    public bool IsCreatingBox { get; private set; }
+
+    private void SetZoomAuto(double z) { IsAutoZooming = true; try { Zoom = z; } finally { IsAutoZooming = false; } }
+
+    /// <summary>원본 픽셀 px 만큼이 캔버스의 짧은 변에 들어오는 배율.</summary>
+    public double ZoomToShow(double px) => Math.Clamp(Math.Min(ActualWidth, ActualHeight) / Math.Max(1, px), 0.5, 16);
 
     public void FitToView()
     {
@@ -106,14 +141,14 @@ public partial class AnnotationCanvas : UserControl
         var vw = Scroller.ViewportWidth > 0 ? Scroller.ViewportWidth : ActualWidth;
         var vh = Scroller.ViewportHeight > 0 ? Scroller.ViewportHeight : ActualHeight;
         if (vw <= 0 || vh <= 0) { Dispatcher.BeginInvoke(FitToView, System.Windows.Threading.DispatcherPriority.Loaded); return; }
-        Zoom = Math.Min(vw / ImageSource.PixelWidth, vh / ImageSource.PixelHeight) * 0.98;
+        SetZoomAuto(Math.Min(vw / ImageSource.PixelWidth, vh / ImageSource.PixelHeight) * 0.98);
     }
 
     /// <summary>원본 좌표의 점이 뷰포트 중앙에 오도록 스크롤한다. zoom 을 주면 먼저 배율을 바꾼다.</summary>
     public void CenterOn(double imgX, double imgY, double? zoom = null)
     {
         if (ImageSource is null) return;
-        if (zoom is { } z) Zoom = z;
+        if (zoom is { } z) SetZoomAuto(z);
         Scroller.UpdateLayout();
         var dx = (imgX - ViewOffset.X) * Zoom; var dy = (imgY - ViewOffset.Y) * Zoom;
         Scroller.ScrollToHorizontalOffset(dx - Scroller.ViewportWidth / 2);
@@ -145,20 +180,95 @@ public partial class AnnotationCanvas : UserControl
         Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + (before.Y - after.Y) * Zoom);
     }
 
+    // ---------- 크기 조절 ----------
+
+    private static Rect RectOf(BoxAnnotation b) => new(b.X, b.Y, b.Width, b.Height);
+
+    private bool CanResizeSelected => !IsReadOnly && SelectedBox is { } b && Math.Min(b.Width, b.Height) * Zoom >= MinResizeScreenPx;
+
+    /// <summary>표시 좌표의 점이 선택 박스의 어느 변(모서리) 위인지.</summary>
+    private ResizeEdges EdgesAt(Point p)
+        => CanResizeSelected ? BoxResize.HitEdges(RectOf(SelectedBox!), p + (Vector)ViewOffset, 7 / Zoom) : ResizeEdges.None;
+
+    private void OnSelectedBoxMoved(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(BoxAnnotation.X) or nameof(BoxAnnotation.Y) or nameof(BoxAnnotation.Width) or nameof(BoxAnnotation.Height)) UpdateHandles();
+    }
+
+    private void UpdateHandles()
+    {
+        Handles.Visibility = CanResizeSelected ? Visibility.Visible : Visibility.Collapsed;
+        if (!CanResizeSelected) return;
+        // 손잡이는 바깥에 그린 선택 테두리의 중심에 둔다(화면상 크기 일정)
+        var r = RectOf(SelectedBox!); r.Offset(-ViewOffset.X, -ViewOffset.Y); r.Inflate(1.5 / Zoom, 1.5 / Zoom);
+        var s = 8 / Zoom; var i = 0;
+        foreach (var corner in new[] { r.TopLeft, r.TopRight, r.BottomLeft, r.BottomRight })
+        {
+            var h = (System.Windows.Shapes.Rectangle)Handles.Children[i++];
+            h.Width = h.Height = s; h.StrokeThickness = 1 / Zoom;
+            Canvas.SetLeft(h, corner.X - s / 2); Canvas.SetTop(h, corner.Y - s / 2);
+        }
+    }
+
+    private static void SetRect(BoxAnnotation b, Rect r) { b.X = r.X; b.Y = r.Y; b.Width = r.Width; b.Height = r.Height; }
+
+    private void CancelResize()
+    {
+        if (_resizing is not { } b) return;
+        _resizing = null; _dragging = false;
+        SetRect(b, _resizeFrom);
+        Overlay.ReleaseMouseCapture();
+    }
+
+    /// <summary>다른 창으로 넘어가는 등 마우스를 놓친 경우: 하던 드래그를 없던 일로 한다.</summary>
+    private void Overlay_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        CancelResize();
+        _dragging = false; Rubber.Visibility = Visibility.Collapsed;
+    }
+
     private void Overlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         Focus();
         if (ImageSource is null) return;
-        _dragStart = e.GetPosition(Overlay);
-        _dragging = true;
         Overlay.CaptureMouse();
-        Rubber.Visibility = Visibility.Collapsed;
+        PointerDown(e.GetPosition(Overlay));
     }
 
-    private void Overlay_MouseMove(object sender, MouseEventArgs e)
+    // 아래 세 메서드가 마우스 동작의 본체다. 좌표는 표시 이미지 기준(테스트에서 직접 부를 수 있게 나눴다).
+    public void PointerDown(Point p)
     {
-        if (!_dragging || IsReadOnly) return;
-        var p = e.GetPosition(Overlay);
+        _dragStart = p;
+        _dragging = true;
+        Rubber.Visibility = Visibility.Collapsed;
+        _edges = EdgesAt(p);
+        if (_edges != ResizeEdges.None) { _resizing = SelectedBox; _resizeFrom = RectOf(_resizing!); }
+    }
+
+    private void Overlay_MouseMove(object sender, MouseEventArgs e) => PointerMove(e.GetPosition(Overlay));
+
+    public void PointerMove(Point p)
+    {
+        if (!_dragging)
+        {
+            Overlay.Cursor = EdgesAt(p) switch
+            {
+                ResizeEdges.Left or ResizeEdges.Right => Cursors.SizeWE,
+                ResizeEdges.Top or ResizeEdges.Bottom => Cursors.SizeNS,
+                ResizeEdges.Left | ResizeEdges.Top or ResizeEdges.Right | ResizeEdges.Bottom => Cursors.SizeNWSE,
+                ResizeEdges.Right | ResizeEdges.Top or ResizeEdges.Left | ResizeEdges.Bottom => Cursors.SizeNESW,
+                _ => null,
+            };
+            return;
+        }
+        if (IsReadOnly) return;
+        if (_resizing is { } b)
+        {
+            if (ImageSource is null) return;
+            var bounds = new Rect(ViewOffset.X, ViewOffset.Y, ImageSource.PixelWidth, ImageSource.PixelHeight);
+            SetRect(b, BoxResize.Drag(_resizeFrom, _edges, p - _dragStart, bounds, MinBoxPx));
+            return;
+        }
         var r = MakeRect(_dragStart, p);
         if (r.Width < MinBoxPx && r.Height < MinBoxPx) return;
         Canvas.SetLeft(Rubber, r.X); Canvas.SetTop(Rubber, r.Y);
@@ -170,10 +280,21 @@ public partial class AnnotationCanvas : UserControl
     private void Overlay_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!_dragging) return;
-        _dragging = false;
+        PointerUp(e.GetPosition(Overlay));
         Overlay.ReleaseMouseCapture();
+    }
+
+    public void PointerUp(Point p)
+    {
+        if (!_dragging) return;
+        if (_resizing is { } b)
+        {
+            PointerMove(p);
+            _resizing = null; _dragging = false;
+            if (RectOf(b) != _resizeFrom) { BoxResized?.Invoke(this, (b, _resizeFrom)); return; }
+        }
+        _dragging = false;
         Rubber.Visibility = Visibility.Collapsed;
-        var p = e.GetPosition(Overlay);
         var r = MakeRect(_dragStart, p);
 
         if (r.Width < MinBoxPx || r.Height < MinBoxPx)
@@ -191,8 +312,8 @@ public partial class AnnotationCanvas : UserControl
             ClassId = cls?.Id ?? 0, ColorHex = cls?.ColorHex ?? "#00FF00",
             IsPredicted = false, Confidence = 1f,
         };
-        Boxes.Add(box);
-        SelectedBox = box;
+        IsCreatingBox = true;
+        try { Boxes.Add(box); SelectedBox = box; } finally { IsCreatingBox = false; }
         BoxCreated?.Invoke(this, box);
     }
 
@@ -223,6 +344,7 @@ public partial class AnnotationCanvas : UserControl
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (IsReadOnly) return;
+        if (e.Key == Key.Escape && _resizing != null) { CancelResize(); e.Handled = true; return; }
         if (e.Key == Key.Delete && SelectedBox != null && Boxes != null)
         {
             Boxes.Remove(SelectedBox);

@@ -229,8 +229,8 @@ public static class Preprocessor
     /// </summary>
     public static List<Detection> FindCandidates(RgbBuffer img, int cellDiameterPx, double sensitivity,
         int liveClass = 0, int deadClass = 1, int clusterClass = 2, int debrisClass = 3,
-        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10, double brightCoreMin = 0, double minSizePx = 0, double maxSizePx = 0)
-        => FindCandidates(img, cellDiameterPx, sensitivity, out _, liveClass, deadClass, clusterClass, debrisClass, deadBlueRatioDelta, deadRedDrop, brightCoreMin, minSizePx, maxSizePx);
+        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10, double brightCoreMin = 0, double minSizePx = 0, double maxSizePx = 0, int paddingPx = 1)
+        => FindCandidates(img, cellDiameterPx, sensitivity, out _, liveClass, deadClass, clusterClass, debrisClass, deadBlueRatioDelta, deadRedDrop, brightCoreMin, minSizePx, maxSizePx, paddingPx);
 
     /// <summary>
     /// 후보 검출의 부가 정보. <see cref="CellSizePx"/> 는 크기 분류와 분리에 실제로 쓴 세포 박스 크기,
@@ -250,7 +250,7 @@ public static class Preprocessor
     /// 둘 다 아니면 고리 회복 밝기 규칙.
     public static List<Detection> FindCandidates(RgbBuffer img, int cellDiameterPx, double sensitivity, out CandidateInfo info,
         int liveClass = 0, int deadClass = 1, int clusterClass = 2, int debrisClass = 3,
-        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10, double brightCoreMin = 0, double minSizePx = 0, double maxSizePx = 0)
+        double deadBlueRatioDelta = 0.04, double deadRedDrop = 0.10, double brightCoreMin = 0, double minSizePx = 0, double maxSizePx = 0, int paddingPx = 1)
     {
         var w = img.Width; var h = img.Height;
         var d = Math.Max(6, cellDiameterPx);
@@ -299,6 +299,11 @@ public static class Preprocessor
         var darkThr = -(2.5f * resNoise);
         var tightThr = 4f * resNoise;   // 블러된 에너지 마스크는 세포보다 넓으므로, 박스는 잔차가 뚜렷한 픽셀로 조인다
 
+        // 밝기 변화의 가파름(픽셀당). 세포 경계는 급격하고 세포 둘레의 그림자는 완만해서, 박스 윤곽은 이것으로 잡는다.
+        var grad = Gradient(lum, w, h);
+        var (gmed, gmad) = MedianMad(grad);
+        var gradFloor = gmed + 4f * Math.Max(0.5f, 1.4826f * gmad);
+
         var mask = new bool[res.Length];
         for (var i = 0; i < mask.Length; i++) mask[i] = energy[i] > thr;
 
@@ -333,14 +338,21 @@ public static class Preprocessor
         }
 
         // ---- 2단계: 세포 크기 추정. 대비가 강한 절반의 블롭에서 긴 변의 중앙값(합쳐진 덩어리는 소수라 중앙값에 영향이 작다) ----
-        double scale = d; var auto = false;
+        // scale 은 뚜렷한 픽셀 범위 기준(분리에 사용), cellSize 는 윤곽에 맞춘 박스 기준(크기 분류와 표시에 사용)이다.
+        double scale = d, cellSize = d; var auto = false;
         {
-            var sized = comps.Select(c => (side: Math.Max(c.x2 - c.x1 + 1, c.y2 - c.y1 + 1), c.peak)).Where(c => c.side >= minSide).ToList();
+            var sized = comps.Select(c => (side: Math.Max(c.x2 - c.x1 + 1, c.y2 - c.y1 + 1), c.peak, c.px, box: (c.x1, c.y1, c.x2, c.y2))).Where(c => c.side >= minSide).ToList();
             if (sized.Count >= 8)
             {
                 var peakMed = sized.Select(c => c.peak).OrderBy(v => v).ElementAt(sized.Count / 2);
-                var strong = sized.Where(c => c.peak >= peakMed).Select(c => (double)c.side).OrderBy(v => v).ToList();
-                if (strong.Count >= 4) { scale = strong[strong.Count / 2]; auto = true; }
+                var strongest = sized.Where(c => c.peak >= peakMed).ToList();
+                var strong = strongest.Select(c => (double)c.side).OrderBy(v => v).ToList();
+                if (strong.Count >= 4)
+                {
+                    scale = strong[strong.Count / 2]; auto = true;
+                    var fitted = strongest.Select(c => { var f = FitBox(c.px, grad, gradFloor, res, w, tightThr, SingleEdge, c.box); return (double)Math.Max(f.x2 - f.x1 + 1, f.y2 - f.y1 + 1); }).OrderBy(v => v).ToList();
+                    cellSize = fitted[fitted.Count / 2];
+                }
             }
         }
 
@@ -357,13 +369,12 @@ public static class Preprocessor
         var dt = DistanceTransform(FillHoles(body, w, h), w, h);
         var sep = Math.Max(4.0, 0.6 * scale);           // 서로 다른 세포 중심 사이의 최소 거리(맞닿은 세포도 중심은 지름만큼 떨어져 있다)
         var result = new List<Detection>();
-        var pad = Math.Max(1, (int)(Math.Min(d, scale) * 0.15));
         var splitCount = 0;
 
         foreach (var c in comps)
         {
             var side0 = Math.Max(c.x2 - c.x1 + 1, c.y2 - c.y1 + 1);
-            var boxes = new List<(int x1, int y1, int x2, int y2)>();
+            var boxes = new List<(List<int> px, int x1, int y1, int x2, int y2)>();
             if (side0 > 1.3 * scale)
             {
                 // 세포 중심 후보: 거리 변환이 큰 순으로 고르되, 이미 고른 중심과 sep 이상 떨어져 있고
@@ -395,37 +406,41 @@ public static class Preprocessor
                 if (centers.Count >= 2 && centers.Count <= 12)
                 {
                     // 뚜렷한 픽셀을 가장 가까운 중심에 배정해 중심마다 박스를 만든다
-                    var bb = centers.Select(_ => (x1: w, y1: h, x2: -1, y2: -1)).ToArray();
+                    var bb = centers.Select(_ => (px: new List<int>(), x1: w, y1: h, x2: -1, y2: -1)).ToArray();
                     foreach (var p in c.px)
                     {
-                        if (abs[p] <= tightThr) continue;
                         int qx = p % w, qy = p / w; var best = 0; var bestD = double.MaxValue;
                         for (var k = 0; k < centers.Count; k++)
                         {
                             var dd = (qx - centers[k].x) * (double)(qx - centers[k].x) + (qy - centers[k].y) * (double)(qy - centers[k].y);
                             if (dd < bestD) { bestD = dd; best = k; }
                         }
-                        ref var r0 = ref bb[best];
+                        ref var r0 = ref bb[best]; r0.px.Add(p);
+                        if (abs[p] <= tightThr) continue;
                         if (qx < r0.x1) r0.x1 = qx; if (qx > r0.x2) r0.x2 = qx; if (qy < r0.y1) r0.y1 = qy; if (qy > r0.y2) r0.y2 = qy;
                     }
                     foreach (var r0 in bb) if (r0.x2 >= 0) boxes.Add(r0);
                     if (boxes.Count >= 2) splitCount++; else boxes.Clear();
                 }
             }
-            if (boxes.Count == 0) boxes.Add((c.x1, c.y1, c.x2, c.y2));
+            if (boxes.Count == 0) boxes.Add((c.px, c.x1, c.y1, c.x2, c.y2));
 
-            foreach (var (x1, y1, x2, y2) in boxes)
+            foreach (var b0 in boxes)
             {
+                var rawSide = Math.Max(b0.x2 - b0.x1 + 1, b0.y2 - b0.y1 + 1);
+                // 여러 세포가 뭉친 덩어리는 세포마다 진하기가 달라 낮은 기준을 써야 옅은 세포가 빠지지 않는다
+                var (x1, y1, x2, y2) = FitBox(b0.px, grad, gradFloor, res, w, tightThr, rawSide > scale * 1.8 ? ClusterEdge : SingleEdge, (b0.x1, b0.y1, b0.x2, b0.y2));
                 var bw = x2 - x1 + 1; var bh = y2 - y1 + 1;
                 var side = Math.Max(bw, bh);
+                var pad = Math.Max(paddingPx, -(Math.Min(bw, bh) - 3) / 2);   // 음수 여백이어도 박스가 3px 아래로 줄지 않게
                 // 크기 제한. 사용자가 지정한 값은 화면에 보이는 박스(여백 포함)의 긴 변에 적용한다. 0 이면 자동 기준.
                 var shown = side + 2 * pad;
-                if (minSizePx > 0 ? shown < minSizePx : side < minSide) continue;
-                if (maxSizePx > 0 ? shown > maxSizePx : side > Math.Max(d, scale) * 4) continue;
+                if (minSizePx > 0 ? shown < minSizePx : rawSide < minSide) continue;
+                if (maxSizePx > 0 ? shown > maxSizePx : rawSide > Math.Max(d, scale) * 4) continue;
 
                 int cls;
-                if (side < scale * 0.6) cls = debrisClass;
-                else if (side > scale * 1.8) cls = clusterClass;
+                if (side < cellSize * 0.6) cls = debrisClass;
+                else if (side > cellSize * 1.8) cls = clusterClass;
                 else if (brightCoreMin > 0)
                 {
                     // 밝은 중심 규칙(위상차): 박스 중심 60% 영역에서 3×3 평균 상대 밝기(국소 배경 대비)의 최댓값.
@@ -491,8 +506,73 @@ public static class Preprocessor
                     Math.Max(0, x1 - pad), Math.Max(0, y1 - pad), Math.Min(w, x2 + 1 + pad), Math.Min(h, y2 + 1 + pad), cls, conf));
             }
         }
-        info = new CandidateInfo(scale, auto, splitCount);
+        info = new CandidateInfo(cellSize, auto, splitCount);
         return result;
+    }
+
+    /// <summary>박스 경계로 볼 진하기(그 세포의 진한 부분 대비 비율). 단일 세포는 윤곽의 중간쯤, 뭉친 덩어리는 더 낮게.</summary>
+    private const float SingleEdge = 0.4f, ClusterEdge = 0.2f;
+
+    /// <summary>
+    /// 블롭의 픽셀에서 세포 윤곽에 맞는 박스를 구한다. 밝기가 급격히 변하는 픽셀(경계)의 범위를 쓴다.
+    /// 실제 샘플의 세포는 어두운 중심 + 밝은 고리이고 둘레에 세포의 2배쯤 되는 진한 그림자가 있어, 밝기로는 그림자와 세포를 나눌 수 없다.
+    /// 경계가 흐려 가파른 픽셀이 없으면 그 세포 자신의 진하기에 비례한 기준으로 대신한다. 그것도 안 되면 raw 를 그대로 돌려준다.
+    /// </summary>
+    private static (int x1, int y1, int x2, int y2) FitBox(List<int> px, float[] grad, float gradFloor, float[] res, int w, float floor, float edge, (int x1, int y1, int x2, int y2) raw)
+    {
+        // 어두운 테두리나 몸통이 윤곽을 정한다. 위상차의 밝은 헤일로는 세포 바깥이므로 뺀다.
+        // 어두운 부분이 한쪽에만 있는 밝은 세포(그림자)라면 윤곽이 아니므로 밝기 편차 전체를 쓴다.
+        if (Extent(p => grad[p], gradFloor) is { } sharp && sharp.x2 - sharp.x1 >= 2 && sharp.y2 - sharp.y1 >= 2) return sharp;
+        var all = Extent(p => Math.Abs(res[p]), floor);
+        var dark = Extent(p => -res[p], floor);
+        if (all is not { } a) return raw;
+        return dark is { } k && k.x2 - k.x1 + 1 >= 0.6 * (a.x2 - a.x1 + 1) && k.y2 - k.y1 + 1 >= 0.6 * (a.y2 - a.y1 + 1) ? k : a;
+
+        (int x1, int y1, int x2, int y2)? Extent(Func<int, float> contrast, float floor)
+        {
+            var vals = px.Select(contrast).Where(v => v > floor).OrderBy(v => v).ToList();
+            if (vals.Count == 0) return null;
+            var thr = Math.Max(floor, edge * vals[(int)(vals.Count * 0.9)]);
+            var left = px.Where(p => contrast(p) > thr).ToHashSet();
+            var parts = new List<(int n, int x1, int y1, int x2, int y2)>();
+            var st = new Stack<int>();
+            foreach (var s in px)
+            {
+                if (!left.Remove(s)) continue;
+                st.Push(s);
+                int n = 0, x1 = int.MaxValue, y1 = int.MaxValue, x2 = -1, y2 = -1;
+                while (st.Count > 0)
+                {
+                    var p = st.Pop(); var x = p % w; var y = p / w; n++;
+                    x1 = Math.Min(x1, x); x2 = Math.Max(x2, x); y1 = Math.Min(y1, y); y2 = Math.Max(y2, y);
+                    for (var dy = -1; dy <= 1; dy++)
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            if (x + dx < 0 || x + dx >= w) continue;
+                            var q = p + dy * w + dx;
+                            if (left.Remove(q)) st.Push(q);
+                        }
+                }
+                parts.Add((n, x1, y1, x2, y2));
+            }
+            if (parts.Count == 0) return null;
+            // 끊긴 테두리 조각은 합치고, 가장 큰 조각의 15% 도 안 되는 잡티는 버린다
+            var keep = parts.Where(q => q.n >= 0.15 * parts.Max(m => m.n)).ToList();
+            return (keep.Min(q => q.x1), keep.Min(q => q.y1), keep.Max(q => q.x2), keep.Max(q => q.y2));
+        }
+    }
+
+    /// <summary>중앙 차분 기울기의 크기(가장자리 픽셀은 0).</summary>
+    private static float[] Gradient(float[] lum, int w, int h)
+    {
+        var g = new float[lum.Length];
+        for (var y = 1; y < h - 1; y++)
+            for (var x = 1; x < w - 1; x++)
+            {
+                var p = y * w + x; var gx = (lum[p + 1] - lum[p - 1]) / 2; var gy = (lum[p + w] - lum[p - w]) / 2;
+                g[p] = MathF.Sqrt(gx * gx + gy * gy);
+            }
+        return g;
     }
 
     /// <summary>검증용: 박스 외곽선을 버퍼에 그린다(원본은 바꾸지 않음).</summary>

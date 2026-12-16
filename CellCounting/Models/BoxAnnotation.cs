@@ -8,6 +8,8 @@ public sealed partial class BoxAnnotation : ObservableObject
 {
     /// <summary>갤러리 표시용 썸네일(작고 독립적인 비트맵). 저장되지 않으며 화면에 보이는 이미지가 바뀌면 다시 만든다.</summary>
     [ObservableProperty] private BitmapSource? _thumbnail;
+    /// <summary>같은 배율 보기에서 너무 커서 칸에 맞게 줄여 보이는 썸네일인지(저장되지 않음).</summary>
+    [ObservableProperty] private bool _thumbnailShrunk;
 
     [ObservableProperty] private double _x;
     [ObservableProperty] private double _y;
