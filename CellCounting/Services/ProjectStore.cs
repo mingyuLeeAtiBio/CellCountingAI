@@ -76,6 +76,7 @@ public static class ProjectStore
         var dto = JsonSerializer.Deserialize<ProjectDto>(File.ReadAllText(path), Options)
                   ?? throw new InvalidDataException("프로젝트 파일을 읽을 수 없습니다.");
         var classes = dto.Classes.Count > 0 ? dto.Classes : LabelClass.DefaultTrypanBlue();
+        LabelClass.UpgradePalette(classes);
         var colorById = classes.ToDictionary(c => c.Id, c => c.ColorHex);
         var p = new LabelProject { Name = dto.Name, FormatVersion = dto.FormatVersion, Classes = classes, Capture = dto.Capture, Preprocess = dto.Preprocess, AutoLabel = dto.AutoLabel };
         if (!string.IsNullOrWhiteSpace(p.AutoLabel.DetectorPath)) p.AutoLabel.DetectorPath = Path.GetFullPath(Path.Combine(dir, p.AutoLabel.DetectorPath));

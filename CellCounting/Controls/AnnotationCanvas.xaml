@@ -5,7 +5,7 @@
              xmlns:models="clr-namespace:CellCounting.Models"
              x:Name="Self"
              Focusable="True" FocusVisualStyle="{x:Null}"
-             Background="#1E1E1E">
+             Background="{StaticResource ImageBg}">
     <UserControl.Resources>
         <conv:HexToBrushConverter x:Key="HexToBrush" />
     </UserControl.Resources>
@@ -51,9 +51,12 @@
                                     <Setter Property="StrokeThickness" Value="{Binding StrokeThickness, ElementName=Self}" />
                                     <!-- 선이 작은 세포의 가장자리를 덮지 않도록 박스 바깥쪽에 그린다 -->
                                     <Setter Property="Margin" Value="{Binding StrokeMargin, ElementName=Self}" />
+                                    <!-- 클래스마다 선 모양이 다르다(실선/파선/점선). 색을 구분하기 어려워도 알아볼 수 있게 -->
+                                    <Setter Property="StrokeDashArray" Value="{Binding Line, Converter={StaticResource LineDash}}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsPredicted}" Value="True">
-                                            <Setter Property="StrokeDashArray" Value="3 2" />
+                                            <!-- 미확정(사람이 아직 판정하지 않음): 긴 파선 -->
+                                            <Setter Property="StrokeDashArray" Value="6 3" />
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                             <!-- 선택: 안을 칠하지 않고(세포가 가려지지 않게) 굵은 실선으로 구분한다. 미확정 점선보다 우선 -->
@@ -78,10 +81,10 @@
                     LostMouseCapture="Overlay_LostMouseCapture">
                 <!-- 선택 박스의 크기 조절 손잡이(모서리 표시). 실제 판정은 변 전체에서 한다 -->
                 <Canvas x:Name="Handles" IsHitTestVisible="False" Visibility="Collapsed">
-                    <Rectangle Fill="White" Stroke="Black" />
-                    <Rectangle Fill="White" Stroke="Black" />
-                    <Rectangle Fill="White" Stroke="Black" />
-                    <Rectangle Fill="White" Stroke="Black" />
+                    <Rectangle Fill="{StaticResource SelBlue}" Stroke="White" />
+                    <Rectangle Fill="{StaticResource SelBlue}" Stroke="White" />
+                    <Rectangle Fill="{StaticResource SelBlue}" Stroke="White" />
+                    <Rectangle Fill="{StaticResource SelBlue}" Stroke="White" />
                 </Canvas>
                 <Rectangle x:Name="Rubber" Visibility="Collapsed"
                            Stroke="Cyan" StrokeDashArray="2 2" StrokeThickness="1" />

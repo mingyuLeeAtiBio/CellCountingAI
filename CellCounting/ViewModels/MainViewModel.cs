@@ -14,6 +14,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string? _projectPath;
     [ObservableProperty] private string _status = "준비";
     [ObservableProperty] private bool _isDirty;
+    /// <summary>보고 있는 화면. 0 = 모델 만들기 › 라벨링, 1 = 모델 만들기 › 학습, 2 = 측정.</summary>
+    [ObservableProperty] private int _screen;
 
     /// <summary>라벨링 표시·내보내기·추론이 공유하는 전처리 파이프라인(프로젝트 설정을 따른다).</summary>
     public PreprocessPipeline Preprocess { get; }
@@ -23,6 +25,8 @@ public sealed partial class MainViewModel : ObservableObject
     public InferenceViewModel Inference { get; }
 
     public string Title => $"CellCounting - {(ProjectPath is null ? "새 프로젝트" : Path.GetFileName(ProjectPath))}{(IsDirty ? " *" : "")}";
+    /// <summary>상단 줄에 보이는 이름. 파일 이름이 모두 project.json 이기 쉬워 폴더 이름을 함께 보여 준다.</summary>
+    public string ProjectName => (ProjectPath is null ? "새 프로젝트" : $"{Path.GetFileName(Path.GetDirectoryName(ProjectPath))} / {Path.GetFileName(ProjectPath)}") + (IsDirty ? " *" : "");
 
     public MainViewModel()
     {
@@ -30,12 +34,13 @@ public sealed partial class MainViewModel : ObservableObject
         Labeling = new LabelingViewModel(this);
         Training = new TrainingViewModel(this);
         Inference = new InferenceViewModel(this);
+        BoxAnnotation.ClassLines = Project.Classes.ToDictionary(c => c.Id, c => c.Line);
         Labeling.LoadFromProject(Project);
     }
 
-    partial void OnProjectChanged(LabelProject value) { Preprocess.Settings = value.Preprocess; Preprocess.ClearCache(); }
-    partial void OnProjectPathChanged(string? value) => OnPropertyChanged(nameof(Title));
-    partial void OnIsDirtyChanged(bool value) => OnPropertyChanged(nameof(Title));
+    partial void OnProjectChanged(LabelProject value) { BoxAnnotation.ClassLines = value.Classes.ToDictionary(c => c.Id, c => c.Line); Preprocess.Settings = value.Preprocess; Preprocess.ClearCache(); }
+    partial void OnProjectPathChanged(string? value) { OnPropertyChanged(nameof(Title)); OnPropertyChanged(nameof(ProjectName)); }
+    partial void OnIsDirtyChanged(bool value) { OnPropertyChanged(nameof(Title)); OnPropertyChanged(nameof(ProjectName)); }
 
     public void MarkDirty() => IsDirty = true;
 

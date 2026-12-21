@@ -8,211 +8,366 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:InferenceViewModel}">
     <UserControl.Resources>
-        <Style TargetType="TextBlock" x:Key="Label">
+        <Style x:Key="Row" TargetType="DockPanel">
+            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="LastChildFill" Value="False" />
+        </Style>
+        <Style x:Key="Value" TargetType="TextBox" BasedOn="{StaticResource Num}">
+            <Setter Property="DockPanel.Dock" Value="Right" />
+        </Style>
+        <Style x:Key="BigNumber" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="FontSize" Value="28" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <!-- 결과 표의 칸: 헤더, 행, 합계 줄이 같은 비율을 쓴다 -->
+        <Style x:Key="Cell" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="TextAlignment" Value="Right" />
             <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="Padding" Value="8,0" />
         </Style>
-        <Style TargetType="TextBox">
-            <Setter Property="Margin" Value="0,2" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-        <Style TargetType="TextBlock" x:Key="Big">
-            <Setter Property="FontSize" Value="22" />
-            <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
+        <Style x:Key="HeadCell" TargetType="TextBlock" BasedOn="{StaticResource Sub}">
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="Padding" Value="8,0" />
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="8">
+    <Grid Margin="20,16,20,16">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="360" />
-            <ColumnDefinition Width="8" />
+            <ColumnDefinition Width="240" />
+            <ColumnDefinition Width="16" />
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="4" />
-            <ColumnDefinition Width="340" MinWidth="180" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="320" />
         </Grid.ColumnDefinitions>
 
-        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <GroupBox Header="모델" Padding="6">
-                    <StackPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseDetectorCommand}" Margin="4,0,0,0" Padding="8,0" />
-                            <TextBlock Style="{StaticResource Label}">검출기</TextBlock>
-                            <TextBox Text="{Binding DetectorPath}" />
-                        </DockPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseClassifierCommand}" Margin="4,0,0,0" Padding="8,0" />
-                            <CheckBox IsChecked="{Binding UseClassifier}" VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="2단계 패치 분류기로 생/사 재판정" />
-                            <TextBlock Style="{StaticResource Label}">분류기</TextBlock>
-                            <TextBox Text="{Binding ClassifierPath}" />
-                        </DockPanel>
-                        <UniformGrid Columns="2" Margin="0,4,0,0">
-                            <TextBlock Style="{StaticResource Label}">신뢰도 임계값</TextBlock>
-                            <TextBox Text="{Binding ConfThreshold}" />
-                            <TextBlock Style="{StaticResource Label}">NMS IoU</TextBlock>
-                            <TextBox Text="{Binding NmsIoU}" />
-                            <TextBlock Style="{StaticResource Label}" ToolTip="겹친 면적이 작은 박스 면적의 이 비율을 넘으면 중복으로 보고 점수 낮은 쪽을 지웁니다. 0 이면 끔.">포함 중복 제거</TextBlock>
-                            <TextBox Text="{Binding NmsContainment}" />
-                            <TextBlock Style="{StaticResource Label}" ToolTip="크기 필터의 기준이 되는 세포 박스 크기. 0 이면 프레임의 세포 박스 중앙값을 자동으로 씁니다.">기준 박스 px (0=자동)</TextBlock>
-                            <TextBox Text="{Binding SizeReferencePx}" />
-                        </UniformGrid>
-                        <CheckBox IsChecked="{Binding SizeFilterEnabled}" Content="크기 필터 (세포 0.5~2배, 기타 4배 이내)" Margin="0,4,0,0"
-                                  ToolTip="박스의 긴 변이 기준 크기 대비 이 범위를 벗어나면 버립니다. 배경에 생기는 거대한 오검출 박스를 막습니다." />
-                        <TextBlock Text="{Binding PostFilterText}" Foreground="LightGreen" FontSize="11" TextWrapping="Wrap" />
-                        <CheckBox IsChecked="{Binding PreferGpu}" Content="GPU(DirectML) 우선" Margin="0,4" />
-                        <Button Content="모델 불러오기" Command="{Binding LoadModelsCommand}" Padding="6" />
-                        <TextBlock Text="{Binding ModelInfo}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="광학 / 농도 환산" Padding="6" Margin="0,8,0,0">
-                    <StackPanel>
-                        <UniformGrid Columns="2">
-                            <TextBlock Style="{StaticResource Label}">µm / pixel</TextBlock>
-                            <TextBox Text="{Binding Capture.MicronsPerPixel}" />
-                            <TextBlock Style="{StaticResource Label}">챔버 깊이 (µm)</TextBlock>
-                            <TextBox Text="{Binding Capture.ChamberDepthMicrons}" />
-                            <TextBlock Style="{StaticResource Label}">희석 배수</TextBlock>
-                            <TextBox Text="{Binding Capture.DilutionFactor}" />
-                            <TextBlock Style="{StaticResource Label}" ToolTip="채널 벽 안쪽 설계 높이. 0 이면 수동 µm/pixel 사용.">채널 높이 (µm)</TextBlock>
-                            <TextBox Text="{Binding Capture.ChannelHeightMicrons}" ToolTip="0 보다 크면 검출된 벽 간 픽셀 거리로 µm/pixel 을 프레임마다 자동 보정합니다." />
-                        </UniformGrid>
-                        <TextBlock Text="{Binding CalibrationText}" Foreground="LightGreen" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
-                        <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0">
-                            농도 = (live+dead) / ROI 부피(µL) × 1000 × 희석배수. ROI 부피 = 가로µm × 세로µm × 깊이µm × 1e-9.
-                            채널 높이를 입력하면 µm/pixel = 채널 높이 ÷ 벽 간 거리(px) 로 자동 계산됩니다.
-                        </TextBlock>
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="실행" Padding="6" Margin="0,8,0,0">
-                    <StackPanel>
-                        <UniformGrid Columns="2">
-                            <Button Content="이미지 열기" Command="{Binding BrowseImageCommand}" Margin="0,0,2,0" Padding="6" />
-                            <Button Content="현재 이미지 추론" Command="{Binding RunCurrentCommand}" Margin="2,0,0,0" Padding="6" FontWeight="Bold" />
-                        </UniformGrid>
-                        <UniformGrid Columns="2" Margin="0,4,0,0">
-                            <Button Content="폴더 일괄 카운트" Command="{Binding RunFolderCommand}" Margin="0,0,2,0" Padding="6" />
-                            <Button Content="CSV 내보내기" Command="{Binding ExportCsvCommand}" Margin="2,0,0,0" Padding="6" />
-                        </UniformGrid>
-                    </StackPanel>
-                </GroupBox>
-
-                <GroupBox Header="현재 프레임 결과" Padding="6" Margin="0,8,0,0">
-                    <UniformGrid Columns="4">
-                        <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">Live</TextBlock><TextBlock Style="{StaticResource Big}" Foreground="#2ECC71" Text="{Binding Result.Live}" /></StackPanel>
-                        <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">Dead</TextBlock><TextBlock Style="{StaticResource Big}" Foreground="#E74C3C" Text="{Binding Result.Dead}" /></StackPanel>
-                        <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">생존율</TextBlock><TextBlock Style="{StaticResource Big}" Text="{Binding Result.Viability, Converter={StaticResource Percent}}" /></StackPanel>
-                        <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">cells/mL</TextBlock><TextBlock Style="{StaticResource Big}" FontSize="16" Text="{Binding Result.ConcentrationPerMl, Converter={StaticResource Sci}}" /></StackPanel>
-                    </UniformGrid>
-                </GroupBox>
-                <TextBlock Text="{Binding InferenceMs, StringFormat='추론 시간: {0:F0} ms'}" Foreground="Gray" FontSize="11" Margin="0,2" />
-
-                <GroupBox Header="일괄 결과 (합계 / 농도 평균)" Padding="6" Margin="0,8,0,0">
-                    <StackPanel>
-                        <UniformGrid Columns="4">
-                            <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">Live</TextBlock><TextBlock Style="{StaticResource Big}" Foreground="#2ECC71" Text="{Binding Aggregate.Live}" /></StackPanel>
-                            <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">Dead</TextBlock><TextBlock Style="{StaticResource Big}" Foreground="#E74C3C" Text="{Binding Aggregate.Dead}" /></StackPanel>
-                            <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">생존율</TextBlock><TextBlock Style="{StaticResource Big}" Text="{Binding Aggregate.Viability, Converter={StaticResource Percent}}" /></StackPanel>
-                            <StackPanel><TextBlock HorizontalAlignment="Center" Foreground="Gray">cells/mL</TextBlock><TextBlock Style="{StaticResource Big}" FontSize="16" Text="{Binding Aggregate.ConcentrationPerMl, Converter={StaticResource Sci}}" /></StackPanel>
-                        </UniformGrid>
-                        <DataGrid ItemsSource="{Binding Frames}" SelectedItem="{Binding SelectedFrame, Mode=TwoWay}" SelectionMode="Single" SelectionUnit="FullRow"
-                                  AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220" Margin="0,6,0,0" FontSize="11"
-                                  ToolTip="행을 클릭하면 그 프레임과 검출 결과를 표시합니다. 위/아래 화살표로 넘길 수 있습니다.">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="파일" Binding="{Binding File}" Width="*" />
-                                <DataGridTextColumn Header="Live" Binding="{Binding Live}" />
-                                <DataGridTextColumn Header="Dead" Binding="{Binding Dead}" />
-                                <DataGridTextColumn Header="생존율" Binding="{Binding Viability, StringFormat=P1}" />
-                                <DataGridTextColumn Header="cells/mL" Binding="{Binding ConcentrationPerMl, StringFormat=0.00E+00}" />
-                                <DataGridTextColumn Header="ms" Binding="{Binding Ms, StringFormat=F0}" />
-                            </DataGrid.Columns>
-                        </DataGrid>
-                    </StackPanel>
-                </GroupBox>
-            </StackPanel>
-        </ScrollViewer>
-
-        <DockPanel Grid.Column="2">
-            <StatusBar DockPanel.Dock="Bottom">
-                <TextBlock Text="{Binding ImagePath}" />
-                <Separator />
-                <TextBlock Text="{Binding Detections.Count, StringFormat='검출 {0}개'}" />
-            </StatusBar>
-            <ctrl:AnnotationCanvas x:Name="Canvas" ImageSource="{Binding CurrentBitmap}"
-                                   Boxes="{Binding Detections}"
-                                   SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
-                                   Zoom="{Binding Zoom, Mode=TwoWay}"
-                                   IsReadOnly="True" />
-        </DockPanel>
-
-        <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="#444" />
-
-        <!-- 우: 클릭한 박스 확대 이미지(위) + 검출 목록(아래) -->
-        <Grid Grid.Column="4" Background="#1E1E1E">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="300" MinHeight="120" />
-                <RowDefinition Height="4" />
-                <RowDefinition Height="*" MinHeight="100" />
-            </Grid.RowDefinitions>
-
-            <DockPanel Grid.Row="0" Margin="6">
-                <TextBlock DockPanel.Dock="Top" FontWeight="Bold" Foreground="Gainsboro" Margin="0,0,0,4">선택한 박스</TextBlock>
-                <TextBlock DockPanel.Dock="Bottom" Text="{Binding SelectedInfo}" Foreground="Gainsboro" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
-                <Border BorderThickness="3" Background="#141414"
-                        BorderBrush="{Binding SelectedBox.ColorHex, Converter={StaticResource HexToBrush}, FallbackValue=#3C3C3C, TargetNullValue=#3C3C3C}">
-                    <Grid>
-                        <Image Source="{Binding SelectedPreview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                        <TextBlock Text="이미지나 아래 목록에서 박스를 클릭하세요" Foreground="Gray" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   TextWrapping="Wrap" TextAlignment="Center" Margin="12"
-                                   Visibility="{Binding SelectedBox, Converter={StaticResource NullToVis}, ConverterParameter=invert}" />
-                    </Grid>
-                </Border>
-            </DockPanel>
-
-            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#444" />
-
-            <DockPanel Grid.Row="2" Margin="6">
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                    <TextBlock DockPanel.Dock="Right" Foreground="Gray" FontSize="11" VerticalAlignment="Center" Text="테두리 색 = 종류 · 더블클릭: 이미지에서 확대" />
-                    <TextBlock FontWeight="Bold" Foreground="Gainsboro" Text="{Binding Detections.Count, StringFormat='검출 목록 ({0})'}" />
+        <!-- 왼쪽: 샘플 이미지 목록과 추론 실행 -->
+        <Border Grid.Column="0" Style="{StaticResource Card}">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" Text="{Binding ProgressText}" VerticalAlignment="Center" />
+                    <TextBlock Style="{StaticResource CardTitle}" Text="샘플 이미지" />
                 </DockPanel>
-                <ListBox x:Name="DetList" ItemsSource="{Binding Detections}" SelectedItem="{Binding SelectedBox, Mode=TwoWay}"
-                         Background="#141414" BorderThickness="0"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         VirtualizingPanel.IsVirtualizing="False"
-                         SelectionChanged="DetList_SelectionChanged" MouseDoubleClick="DetList_MouseDoubleClick">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel />
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
+                <Button DockPanel.Dock="Bottom" Style="{StaticResource Primary}" FontSize="15" MinHeight="48" Margin="0,12,0,0"
+                        Content="{Binding RunText}" Command="{Binding RunCommand}" AutomationProperties.Name="추론 실행"
+                        ToolTip="아직 추론하지 않은 이미지를 모두 추론합니다. 남은 것이 없으면 전체를 다시 추론합니다(설정을 바꾼 뒤)." />
+                <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <Button Style="{StaticResource AddButton}" MinHeight="44" Content="+ 이미지 추가" Command="{Binding BrowseImageCommand}" ToolTip="측정할 이미지를 고릅니다(여러 장 선택 가능)" />
+                    <Button Grid.Column="1" Style="{StaticResource IconButton}" Content="&#xE8F4;" Command="{Binding AddFolderCommand}" Margin="4,0,0,0" ToolTip="폴더의 모든 이미지 추가" AutomationProperties.Name="폴더째 추가" />
+                    <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE74D;" Command="{Binding RemoveSampleCommand}" ToolTip="고른 이미지를 목록에서 제거" AutomationProperties.Name="고른 이미지 제거" />
+                    <Button Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE894;" Command="{Binding ClearSamplesCommand}" ToolTip="목록 비우기" AutomationProperties.Name="목록 비우기" />
+                </Grid>
+                <ListBox ItemsSource="{Binding Frames}" SelectedItem="{Binding SelectedFrame}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="Padding" Value="0" />
-                            <Setter Property="Margin" Value="0" />
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="MinHeight" Value="44" />
                         </Style>
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <!-- 바깥 테두리: 선택 표시(흰색), 안쪽 테두리: 종류 색 -->
-                            <Border x:Name="Sel" Padding="2" Background="Transparent">
-                                <Border Width="62" Height="62" BorderThickness="3" Background="#2A2A2A"
-                                        BorderBrush="{Binding ColorHex, Converter={StaticResource HexToBrush}}"
-                                        ToolTip="{Binding Confidence, StringFormat='신뢰도 {0:F2}'}">
-                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                                </Border>
-                            </Border>
+                            <DockPanel ToolTip="{Binding Path}">
+                                <TextBlock x:Name="State" DockPanel.Dock="Right" Text="{Binding StateText}" FontSize="13" FontWeight="Normal" Foreground="{StaticResource TextDim}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Name}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </DockPanel>
                             <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                                    <Setter TargetName="Sel" Property="Background" Value="White" />
+                                <DataTrigger Binding="{Binding IsDone}" Value="True">
+                                    <Setter TargetName="State" Property="Foreground" Value="{StaticResource AccentText}" />
+                                    <Setter TargetName="State" Property="FontFamily" Value="{StaticResource MonoFont}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
-        </Grid>
+        </Border>
+
+        <!-- 가운데: 이미지와 검출 박스(위) + 결과 표(아래) -->
+        <DockPanel Grid.Column="2">
+            <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Padding="16,6,16,10" Margin="0,16,0,0">
+                <StackPanel>
+                    <Grid Height="40" Margin="0,0,10,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="28*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="18*" /><ColumnDefinition Width="22*" /></Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource HeadCell}" TextAlignment="Left" Text="파일" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource HeadCell}" Text="live" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Style="{StaticResource HeadCell}" Text="dead" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Style="{StaticResource HeadCell}" Text="생존율" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="4" Style="{StaticResource HeadCell}" Text="cells/mL" VerticalAlignment="Center" />
+                    </Grid>
+                    <Border Height="1" Background="{StaticResource Line}" />
+                    <TextBlock Text="추론을 마친 이미지가 여기에 한 줄씩 쌓입니다." Margin="8,12">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Sub}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DoneFrames.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ScrollViewer MaxHeight="114" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding DoneFrames}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border x:Name="B" Height="38" Background="Transparent" BorderBrush="{StaticResource LineSoft}" BorderThickness="0,0,0,1" Margin="0,0,10,0"
+                                            Cursor="Hand" MouseLeftButtonUp="Row_Click" ToolTip="{Binding Ms, StringFormat='누르면 이 이미지를 보여 줍니다 · 추론 {0:F0} ms'}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="28*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="18*" /><ColumnDefinition Width="22*" /></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource Cell}" TextAlignment="Left" FontWeight="Medium" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1" Style="{StaticResource Cell}" Text="{Binding Live}" />
+                                            <TextBlock Grid.Column="2" Style="{StaticResource Cell}" Text="{Binding Dead}" />
+                                            <TextBlock Grid.Column="3" Style="{StaticResource Cell}" Text="{Binding Viability, Converter={StaticResource PercentNumber}, StringFormat='{}{0}%'}" />
+                                            <TextBlock Grid.Column="4" Style="{StaticResource Cell}" Text="{Binding ConcentrationPerMl, Converter={StaticResource Sci}}" />
+                                        </Grid>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <Trigger SourceName="B" Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource Hover}" /></Trigger>
+                                        <DataTrigger Value="True">
+                                            <DataTrigger.Binding>
+                                                <MultiBinding Converter="{StaticResource Same}">
+                                                    <Binding />
+                                                    <Binding Path="DataContext.SelectedFrame" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                </MultiBinding>
+                                            </DataTrigger.Binding>
+                                            <Setter TargetName="B" Property="Background" Value="{StaticResource Selected}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <!-- 합계 · 평균: live/dead 는 합계, 생존율은 합계 기준, 농도는 이미지 평균 -->
+                    <Grid Height="38" Margin="0,0,10,0" ToolTip="live·dead 는 합계, 생존율은 합계로 계산, 농도는 이미지 평균입니다">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="28*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="18*" /><ColumnDefinition Width="22*" /></Grid.ColumnDefinitions>
+                        <TextBlock FontWeight="SemiBold" Text="합계 · 평균" VerticalAlignment="Center" Padding="8,0" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource Cell}" FontWeight="SemiBold" Text="{Binding Aggregate.Live}" />
+                        <TextBlock Grid.Column="2" Style="{StaticResource Cell}" FontWeight="SemiBold" Text="{Binding Aggregate.Dead}" />
+                        <TextBlock Grid.Column="3" Style="{StaticResource Cell}" FontWeight="SemiBold" Text="{Binding AggregateViabilityText}" />
+                        <TextBlock Grid.Column="4" Style="{StaticResource Cell}" FontWeight="SemiBold" Text="{Binding Aggregate.ConcentrationPerMl, Converter={StaticResource Sci}}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Padding="0">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="16,10" LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="다시 추론" Command="{Binding RunCurrentCommand}" Margin="0,0,8,0" ToolTip="지금 보고 있는 이미지만 현재 설정으로 다시 추론합니다" />
+                            <ToggleButton Style="{StaticResource ToggleSecondary}" Content="박스 숨기기" Margin="0,0,8,0"
+                                          IsChecked="{Binding ShowBoxes, Converter={StaticResource InverseBool}}" ToolTip="검출 박스를 가리고 이미지만 봅니다" />
+                            <Button Content="화면에 맞춤" Click="Fit_Click" ToolTip="이미지 전체가 보이게 맞춥니다 (Ctrl+휠로 확대)" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding CurrentName}" FontFamily="{StaticResource MonoFont}" FontWeight="Medium" FontSize="15" VerticalAlignment="Center" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Style="{StaticResource Sub}" Text="{Binding DetectionText}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="16,10">
+                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" Foreground="{StaticResource TextSub}" Text="세포를 누르면 오른쪽에 확대해서 보여 줍니다." VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal">
+                            <Rectangle Width="14" Height="14" RadiusX="3" RadiusY="3" Stroke="{StaticResource Live}" StrokeThickness="2" VerticalAlignment="Center" />
+                            <TextBlock FontSize="13" Margin="6,0,16,0" VerticalAlignment="Center"><Run Text="live " /><Run Text="{Binding Result.Live, Mode=OneWay}" /></TextBlock>
+                            <Rectangle Width="14" Height="14" RadiusX="3" RadiusY="3" Stroke="{StaticResource Dead}" StrokeThickness="2" StrokeDashArray="2 1.5" VerticalAlignment="Center" />
+                            <TextBlock FontSize="13" Margin="6,0,16,0" VerticalAlignment="Center"><Run Text="dead " /><Run Text="{Binding Result.Dead, Mode=OneWay}" /></TextBlock>
+                            <Rectangle Width="14" Height="14" RadiusX="3" RadiusY="3" Stroke="{StaticResource TextDim}" StrokeThickness="2" StrokeDashArray="1 1.5" VerticalAlignment="Center" />
+                            <TextBlock Style="{StaticResource Sub}" Margin="6,0,16,0" VerticalAlignment="Center" ToolTip="세포 수와 생존율 계산에 넣지 않는 검출(cluster, debris 등)"><Run Text="계수 제외 " /><Run Text="{Binding Result.Other, Mode=OneWay}" /></TextBlock>
+                        </StackPanel>
+                    </DockPanel>
+                    <ctrl:AnnotationCanvas x:Name="Canvas" ImageSource="{Binding CurrentBitmap}"
+                                           SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
+                                           Zoom="{Binding Zoom, Mode=TwoWay}"
+                                           IsReadOnly="True">
+                        <ctrl:AnnotationCanvas.Style>
+                            <Style TargetType="ctrl:AnnotationCanvas">
+                                <Setter Property="Boxes" Value="{Binding Detections}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowBoxes}" Value="False"><Setter Property="Boxes" Value="{x:Null}" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ctrl:AnnotationCanvas.Style>
+                    </ctrl:AnnotationCanvas>
+                </DockPanel>
+            </Border>
+        </DockPanel>
+
+        <!-- 오른쪽: 결과 + 선택한 세포 + 검출 설정 + CSV -->
+        <DockPanel Grid.Column="4">
+            <Button DockPanel.Dock="Bottom" Style="{StaticResource Outline}" Content="CSV로 내보내기" FontSize="15" FontWeight="SemiBold" MinHeight="48" Margin="0,16,0,0" Command="{Binding ExportCsvCommand}"
+                    ToolTip="결과 표와 합계를 CSV 파일로 저장합니다" />
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,-12,0" Padding="0,0,12,0">
+                <StackPanel>
+                    <Border Style="{StaticResource Card}" Padding="20">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" Text="생존율" VerticalAlignment="Bottom" />
+                                <TextBlock Style="{StaticResource CardTitle}" TextTrimming="CharacterEllipsis"><Run Text="{Binding CurrentName, Mode=OneWay}" FontFamily="{StaticResource MonoFont}" /><Run Text=" 결과" /></TextBlock>
+                            </DockPanel>
+                            <TextBlock LineHeight="64" LineStackingStrategy="BlockLineHeight">
+                                <Run Text="{Binding ViabilityText, Mode=OneWay}" FontSize="60" FontWeight="SemiBold" /><Run Text="{Binding ViabilityUnit, Mode=OneWay}" FontSize="28" FontWeight="Medium" Foreground="{StaticResource TextDim}" />
+                            </TextBlock>
+                            <!-- live : dead 비율 막대 -->
+                            <Grid Height="12" Margin="0,12,0,14">
+                                <Border Background="{StaticResource BgSegment}" CornerRadius="6" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="{Binding Result.Live, Converter={StaticResource Star}}" />
+                                        <ColumnDefinition Width="{Binding Result.Dead, Converter={StaticResource Star}}" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Background="{StaticResource Live}" CornerRadius="6,0,0,6" Margin="0,0,1,0" />
+                                    <Border Grid.Column="1" Background="{StaticResource DeadFill}" CornerRadius="0,6,6,0" Margin="1,0,0,0" />
+                                </Grid>
+                            </Grid>
+                            <UniformGrid Columns="2">
+                                <StackPanel>
+                                    <TextBlock Text="live" FontSize="13" Foreground="{StaticResource AccentText}" />
+                                    <TextBlock Style="{StaticResource BigNumber}" Text="{Binding Result.Live}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="dead" FontSize="13" Foreground="{StaticResource Dead}" />
+                                    <TextBlock Style="{StaticResource BigNumber}" Text="{Binding Result.Dead}" />
+                                </StackPanel>
+                            </UniformGrid>
+                            <Border Height="1" Background="{StaticResource Line}" Margin="0,12" />
+                            <TextBlock Style="{StaticResource Sub}" Text="세포 농도 (cells/mL)" />
+                            <TextBlock Style="{StaticResource BigNumber}" Text="{Binding Result.ConcentrationPerMl, Converter={StaticResource Sci}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 선택한 세포: 이미지에서 박스를 눌렀을 때만 보인다 -->
+                    <Border Style="{StaticResource Card}" Padding="20,16" Margin="0,16,0,0" Visibility="{Binding SelectedBox, Converter={StaticResource NullToVis}}">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Left" Width="104" Height="104" CornerRadius="8" BorderThickness="3" Background="{StaticResource ImageBg}" Margin="0,0,14,0"
+                                    BorderBrush="{Binding SelectedBox.ColorHex, Converter={StaticResource HexToBrush}, FallbackValue=#C9D1DA, TargetNullValue=#C9D1DA}">
+                                <Image Source="{Binding SelectedPreview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource CardTitle}" Text="선택한 세포" Margin="0,0,0,6" />
+                                <TextBlock Text="{Binding SelectedInfo}" FontSize="13" Foreground="{StaticResource TextSub}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Padding="20,16,20,4" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="검출 설정" Margin="0,0,0,10" />
+                            <DockPanel Style="{StaticResource Row}">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding ConfThreshold}" AutomationProperties.Name="신뢰도" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="신뢰도" ToolTip="모델이 이 값 이상 확신하는 검출만 셉니다. 바꾼 뒤 '다시 추론'을 누르면 적용됩니다." />
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource Row}" Margin="0,0,0,12">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding NmsIoU}" AutomationProperties.Name="NMS IoU" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="NMS IoU" ToolTip="겹친 박스를 하나로 합치는 기준. 낮을수록 더 많이 합칩니다." />
+                            </DockPanel>
+
+                            <Expander IsExpanded="{Binding HasModel, Mode=OneTime, Converter={StaticResource InverseBool}}">
+                                <Expander.Header>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="모델" />
+                                        <TextBlock Style="{StaticResource Sub}" Text="{Binding ModelName}" Margin="10,0,0,0" MaxWidth="190" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Expander.Header>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource FieldName}" Text="검출기 (ONNX)" Margin="0,0,0,4" />
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseDetectorCommand}" Margin="6,0,0,0" ToolTip="검출기 모델 파일 선택" AutomationProperties.Name="검출기 찾아보기" />
+                                        <TextBox Text="{Binding DetectorPath}" ToolTip="{Binding DetectorPath}" />
+                                    </DockPanel>
+                                    <CheckBox IsChecked="{Binding UseClassifier}" Content="생/사 분류기로 다시 판정" Margin="0,12,0,4" ToolTip="2단계 패치 분류기로 생/사를 재판정합니다" />
+                                    <DockPanel IsEnabled="{Binding UseClassifier}">
+                                        <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseClassifierCommand}" Margin="6,0,0,0" ToolTip="분류기 모델 파일 선택" AutomationProperties.Name="분류기 찾아보기" />
+                                        <TextBox Text="{Binding ClassifierPath}" ToolTip="{Binding ClassifierPath}" />
+                                    </DockPanel>
+                                    <CheckBox IsChecked="{Binding PreferGpu}" Content="GPU(DirectML) 우선" Margin="0,12,0,10" />
+                                    <Button Style="{StaticResource Outline}" Content="모델 불러오기" Command="{Binding LoadModelsCommand}" />
+                                    <TextBlock Style="{StaticResource Sub}" FontSize="12" Text="{Binding ModelInfo}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander>
+                                <Expander.Header><TextBlock Text="농도 환산" /></Expander.Header>
+                                <StackPanel>
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding Capture.MicronsPerPixel}" AutomationProperties.Name="µm / pixel" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="µm / pixel" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding Capture.ChamberDepthMicrons}" AutomationProperties.Name="챔버 깊이" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="챔버 깊이 (µm)" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding Capture.DilutionFactor}" AutomationProperties.Name="희석 배수" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="희석 배수" />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding Capture.ChannelHeightMicrons}" AutomationProperties.Name="채널 높이" ToolTip="0 보다 크면 검출된 벽 간 픽셀 거리로 µm/pixel 을 이미지마다 자동 보정합니다." />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="채널 높이 (µm)" ToolTip="채널 벽 안쪽 설계 높이. 0 이면 수동 µm/pixel 사용." />
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding CalibrationText}" Foreground="{StaticResource AccentText}" FontSize="12" TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource Sub}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0">
+                                        농도 = (live+dead) / ROI 부피(µL) × 1000 × 희석배수. ROI 부피 = 가로µm × 세로µm × 깊이µm × 1e-9.
+                                        채널 높이를 입력하면 µm/pixel = 채널 높이 ÷ 벽 간 거리(px) 로 자동 계산됩니다.
+                                    </TextBlock>
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander>
+                                <Expander.Header><TextBlock Text="검출 필터" /></Expander.Header>
+                                <StackPanel>
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding NmsContainment}" AutomationProperties.Name="포함 중복 제거" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="포함 중복 제거" ToolTip="겹친 면적이 작은 박스 면적의 이 비율을 넘으면 중복으로 보고 점수 낮은 쪽을 지웁니다. 0 이면 끔." />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding SizeReferencePx}" AutomationProperties.Name="기준 박스 px" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="기준 박스 px" ToolTip="크기 필터의 기준이 되는 세포 박스 크기. 0 이면 이미지의 세포 박스 중앙값을 자동으로 씁니다." />
+                                    </DockPanel>
+                                    <CheckBox IsChecked="{Binding SizeFilterEnabled}" Content="크기 필터 (세포 0.5~2배, 기타 4배)" Margin="0,2,0,6"
+                                              ToolTip="박스의 긴 변이 기준 크기 대비 이 범위를 벗어나면 버립니다. 배경에 생기는 거대한 오검출 박스를 막습니다." />
+                                    <TextBlock Text="{Binding PostFilterText}" Foreground="{StaticResource AccentText}" FontSize="12" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander>
+                                <Expander.Header>
+                                    <TextBlock><Run Text="검출 목록 " /><Run Text="{Binding Detections.Count, Mode=OneWay}" Foreground="{StaticResource TextDim}" /></TextBlock>
+                                </Expander.Header>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Sub}" FontSize="12" Text="테두리 색 = 종류 · 더블클릭: 이미지에서 확대" Margin="0,0,0,6" />
+                                    <ListBox x:Name="DetList" ItemsSource="{Binding Detections}" SelectedItem="{Binding SelectedBox, Mode=TwoWay}" MaxHeight="260"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             VirtualizingPanel.IsVirtualizing="False"
+                                             SelectionChanged="DetList_SelectionChanged" MouseDoubleClick="DetList_MouseDoubleClick">
+                                        <ListBox.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                        </ListBox.ItemsPanel>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource BareItem}" />
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <!-- 바깥: 선택 표시(파랑), 안쪽 테두리: 종류 색 -->
+                                                <Border x:Name="Sel" Padding="3" CornerRadius="8" Background="Transparent">
+                                                    <Border Width="58" Height="58" BorderThickness="3" Background="{StaticResource ImageBg}"
+                                                            BorderBrush="{Binding ColorHex, Converter={StaticResource HexToBrush}}"
+                                                            ToolTip="{Binding Confidence, StringFormat='신뢰도 {0:F2}'}">
+                                                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                                    </Border>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                        <Setter TargetName="Sel" Property="Background" Value="{StaticResource SelBlue}" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Style="{StaticResource Sub}" FontSize="12" Text="{Binding InferenceMs, StringFormat='추론 시간 {0:F0} ms'}" Margin="4,8,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
     </Grid>
 </UserControl>

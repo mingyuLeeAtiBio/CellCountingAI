@@ -14,7 +14,7 @@
              ItemsSource="{Binding ItemsSource, ElementName=Self}"
              SelectedItem="{Binding SelectedBox, ElementName=Self, Mode=TwoWay}"
              SelectionMode="Single"
-             Background="#141414" BorderThickness="0" Padding="2"
+             Background="Transparent" BorderThickness="0" Padding="0"
              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
              ScrollViewer.VerticalScrollBarVisibility="Auto"
              VirtualizingPanel.IsVirtualizing="False"
@@ -28,7 +28,7 @@
             </ItemsPanelTemplate>
         </ListBox.ItemsPanel>
         <ListBox.ItemContainerStyle>
-            <Style TargetType="ListBoxItem">
+            <Style TargetType="ListBoxItem" BasedOn="{StaticResource BareItem}">
                 <Setter Property="Padding" Value="0" />
                 <Setter Property="Margin" Value="0" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -36,10 +36,10 @@
         </ListBox.ItemContainerStyle>
         <ListBox.ItemTemplate>
             <DataTemplate DataType="{x:Type models:BoxAnnotation}">
-                <Border x:Name="Sel" Padding="2" Background="Transparent">
-                    <Grid Width="{Binding ThumbnailSize, ElementName=Self}" Height="{Binding ThumbnailSize, ElementName=Self}" Background="#2A2A2A">
+                <Border x:Name="Sel" Padding="3" Margin="0,0,2,2" CornerRadius="8" Background="Transparent">
+                    <Grid Width="{Binding ThumbnailSize, ElementName=Self}" Height="{Binding ThumbnailSize, ElementName=Self}" Background="{StaticResource ImageBg}">
                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                        <Rectangle x:Name="Frame" StrokeThickness="3" Stroke="{Binding ColorHex, Converter={StaticResource HexToBrush}}" />
+                        <Rectangle x:Name="Frame" StrokeThickness="3" Stroke="{Binding ColorHex, Converter={StaticResource HexToBrush}}" StrokeDashArray="{Binding Line, Converter={StaticResource LineDash}}" />
                         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4" Padding="3,0" Background="#B0000000" Visibility="{Binding ThumbnailShrunk, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="축소" FontSize="10" Foreground="#F1C40F" />
                         </Border>
@@ -52,7 +52,7 @@
                         <Setter TargetName="Frame" Property="StrokeThickness" Value="2" />
                     </DataTrigger>
                     <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                        <Setter TargetName="Sel" Property="Background" Value="White" />
+                        <Setter TargetName="Sel" Property="Background" Value="{StaticResource SelBlue}" />
                     </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>

@@ -37,6 +37,13 @@ public sealed class OnnxDetector : IDisposable
     public Func<int, int>? ContainmentGroup { get; set; }
     /// <summary>타일 겹침 비율. 0.2 = 20%.</summary>
     public float TileOverlap { get; set; } = 0.2f;
+    /// <summary>Ultralytics 가 ONNX 메타데이터("names")에 넣어 둔 모델 클래스 이름(모델 번호 순). 없으면 null.</summary>
+    public IReadOnlyList<string>? ClassNames { get; }
+    /// <summary>
+    /// 모델 클래스 번호 → 프로젝트 클래스 Id. -1 이면 그 검출을 버린다. null 이면 번호를 그대로 쓴다.
+    /// 내보내기는 라벨이 있는 클래스만 0 부터 다시 번호를 매기므로, 측정할 때 이름으로 되돌려야 한다(<see cref="BuildClassRemap"/>).
+    /// </summary>
+    public int[]? ClassRemap { get; set; }
     /// <summary>true 면 입력이 InputSize 보다 커도 타일링하지 않고 전체를 축소한다.</summary>
     public bool DisableTiling { get; set; }
 
@@ -48,6 +55,43 @@ public sealed class OnnxDetector : IDisposable
         var dims = _session.InputMetadata[_inputName].Dimensions;
         SupportsBatch = dims.Length == 4 && dims[0] <= 0;
         _inputSize = dims.Length == 4 && dims[2] > 0 ? dims[2] : MetadataImageSize(_session) ?? 640;
+        try { ClassNames = _session.ModelMetadata.CustomMetadataMap.TryGetValue("names", out var n) ? ParseNames(n) : null; }
+        catch { ClassNames = null; }
+    }
+
+    /// <summary>Ultralytics 메타데이터의 파이썬 dict 표기("{0: 'live', 1: 'dead'}")를 번호 순 이름 목록으로 읽는다.</summary>
+    public static IReadOnlyList<string>? ParseNames(string meta)
+    {
+        var ms = System.Text.RegularExpressions.Regex.Matches(meta, @"(\d+)\s*:\s*(?:'((?:[^'\\]|\\.)*)'|""((?:[^""\\]|\\.)*)"")");
+        if (ms.Count == 0) return null;
+        var map = new SortedDictionary<int, string>();
+        foreach (System.Text.RegularExpressions.Match m in ms)
+            map[int.Parse(m.Groups[1].Value)] = m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+        var list = new string[map.Keys.Max() + 1];
+        for (var i = 0; i < list.Length; i++) list[i] = map.TryGetValue(i, out var s) ? s : "";
+        return list;
+    }
+
+    /// <summary>
+    /// 모델 클래스 이름을 프로젝트 클래스에 이름으로(대소문자 무시) 맞춘다. 이름이 없는 모델은 null(번호 그대로).
+    /// 이름이 프로젝트에 없으면 같은 번호의 프로젝트 클래스가 다른 모델 클래스에 쓰이지 않았을 때만 그 번호를 쓰고, 아니면 버린다(-1).
+    /// </summary>
+    public static int[]? BuildClassRemap(IReadOnlyList<string>? modelNames, IEnumerable<LabelClass> classes)
+    {
+        if (modelNames is null || modelNames.Count == 0) return null;
+        var list = classes.ToList();
+        var map = new int[modelNames.Count];
+        var taken = new HashSet<int>();
+        for (var i = 0; i < map.Length; i++)
+        {
+            var c = list.FirstOrDefault(c => string.Equals(c.Name, modelNames[i], StringComparison.OrdinalIgnoreCase));
+            map[i] = c?.Id ?? int.MinValue;
+            if (c != null) taken.Add(c.Id);
+        }
+        for (var i = 0; i < map.Length; i++)
+            if (map[i] == int.MinValue)
+                map[i] = list.Any(c => c.Id == i) && !taken.Contains(i) ? i : -1;
+        return map;
     }
 
     /// <summary>동적 크기로 내보낸 모델은 입력 차원이 -1 이므로 Ultralytics 가 넣어 둔 메타데이터 imgsz("[640, 640]")에서 읽는다.</summary>
@@ -128,6 +172,7 @@ public sealed class OnnxDetector : IDisposable
             var dims = output.Dimensions.ToArray();
             var flat = output is DenseTensor<float> dt ? dt.Buffer : output.ToArray().AsMemory();
             var s0 = start;
+            var remap = ClassRemap;
             Parallel.For(0, count, k =>
             {
                 var i = s0 + k;
@@ -136,13 +181,15 @@ public sealed class OnnxDetector : IDisposable
                 var dets = new List<Detection>(raw.Count);
                 foreach (var d in raw)
                 {
+                    var cls = d.ClassId;
+                    if (remap != null) { cls = cls >= 0 && cls < remap.Length ? remap[cls] : -1; if (cls < 0) continue; }
                     // 레터박스 → 타일 → 전체 이미지 좌표
                     var x1 = (float)((d.X1 - padX) / scale) + tx; var y1 = (float)((d.Y1 - padY) / scale) + ty;
                     var x2 = (float)((d.X2 - padX) / scale) + tx; var y2 = (float)((d.Y2 - padY) / scale) + ty;
                     x1 = Math.Clamp(x1, 0, img.Width); x2 = Math.Clamp(x2, 0, img.Width);
                     y1 = Math.Clamp(y1, 0, img.Height); y2 = Math.Clamp(y2, 0, img.Height);
                     if (x2 - x1 < 1 || y2 - y1 < 1) continue;
-                    dets.Add(new Detection(x1, y1, x2, y2, d.ClassId, d.Score));
+                    dets.Add(new Detection(x1, y1, x2, y2, cls, d.Score));
                 }
                 perTile[i] = dets;
             });

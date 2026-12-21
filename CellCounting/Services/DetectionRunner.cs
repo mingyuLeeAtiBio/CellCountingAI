@@ -30,6 +30,7 @@ public static class DetectionRunner
         detector.ConfThreshold = options.ConfThreshold; detector.NmsIoU = options.NmsIoU;
         detector.NmsContainment = options.NmsContainment;
         detector.ContainmentGroup = DetectionFilters.ContainmentGroups(classes);
+        detector.ClassRemap = OnnxDetector.BuildClassRemap(detector.ClassNames, classes);
         var pre = preprocess.Run(ImageUtils.ToBgr24(bitmap), storedRoi, sampleKey, sampleFrames);
         var dets = detector.Detect(pre.Image);
         var note = "";

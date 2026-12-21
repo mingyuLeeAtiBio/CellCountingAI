@@ -19,6 +19,8 @@ public partial class MainWindow : Window
         // CenterScreen 은 최대화로 시작하면 풀었을 때의 위치에 적용되지 않으므로 직접 가운데에 둔다
         Left = area.Left + Math.Max(0, (area.Width - Width) / 2); Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
         DataContext = _vm;
+        _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Screen)) SyncNav(); };
+        SyncNav();
         Loaded += (_, _) => ApplyStartupArgs(Environment.GetCommandLineArgs().Skip(1).ToArray());
     }
 
@@ -41,8 +43,7 @@ public partial class MainWindow : Window
             }
             if (Opt("--image") is { } img && System.IO.File.Exists(img))
             {
-                _vm.Inference.ImagePath = img;
-                _vm.Inference.CurrentBitmap = Services.ImageUtils.LoadBitmap(img);
+                _vm.Inference.AddSamples([img]);
                 Tabs.SelectedIndex = 2;
                 if (_vm.Inference.Detector != null) await _vm.Inference.RunCurrentCommand.ExecuteAsync(null);
             }
@@ -56,6 +57,35 @@ public partial class MainWindow : Window
     }
 
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ProjectMenu_Click(object sender, RoutedEventArgs e) => ProjectButton.IsChecked = false;
+
+    private int _lastModelScreen;   // 측정에서 "모델 만들기"로 돌아올 때 마지막으로 보던 화면(라벨링 0, 학습 1)
+
+    private void Mode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        if (ReferenceEquals(sender, ModeMeasure)) _vm.Screen = 2;
+        else if (_vm.Screen == 2) _vm.Screen = _lastModelScreen;
+    }
+
+    private void Sub_Checked(object sender, RoutedEventArgs e)
+    {
+        if (IsInitialized) _vm.Screen = ReferenceEquals(sender, SubTrain) ? 1 : 0;
+    }
+
+    /// <summary>화면이 바뀌면(버튼, 코드, Ctrl+Tab 어느 쪽이든) 모드 전환·보조 탭·오른쪽 칸을 맞춘다.</summary>
+    private void SyncNav()
+    {
+        var s = _vm.Screen;
+        if (s != 2) _lastModelScreen = s;
+        ModeMeasure.IsChecked = s == 2; ModeModel.IsChecked = s != 2;
+        SubLabel.IsChecked = s == 0; SubTrain.IsChecked = s == 1;
+        SubTabs.Visibility = s == 2 ? Visibility.Collapsed : Visibility.Visible;
+        RightLabel.Visibility = s == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RightTrain.Visibility = s == 1 ? Visibility.Visible : Visibility.Collapsed;
+        RightMeasure.Visibility = s == 2 ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     protected override void OnClosing(CancelEventArgs e)
     {

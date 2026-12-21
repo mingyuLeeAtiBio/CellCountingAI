@@ -13,6 +13,7 @@ using Microsoft.Win32;
 
 namespace CellCounting.ViewModels;
 
+/// <summary>측정 화면: 샘플 이미지 목록을 추론해 생존율과 농도를 낸다.</summary>
 public sealed partial class InferenceViewModel : ObservableObject
 {
     private static readonly string[] ImageExts = [".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"];
@@ -36,7 +37,10 @@ public sealed partial class InferenceViewModel : ObservableObject
     /// <summary>마지막 추론의 후처리 요약(크기 필터 기준과 제거 수).</summary>
     [ObservableProperty] private string _postFilterText = "";
     [ObservableProperty] private string _modelInfo = "모델 없음";
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCurrentCommand), nameof(RunFolderCommand))]
+    /// <summary>상단 바에 보이는 현재 모델 이름(파일 이름). 모델이 없으면 "모델 없음".</summary>
+    [ObservableProperty] private string _modelName = "모델 없음";
+    [ObservableProperty] private bool _hasModel;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCurrentCommand), nameof(RunFolderCommand), nameof(RunCommand))]
     private bool _isBusy;
 
     [ObservableProperty] private string _imagePath = "";
@@ -50,41 +54,86 @@ public sealed partial class InferenceViewModel : ObservableObject
     [ObservableProperty] private CountResult _aggregate = new();
     /// <summary>마지막 프레임의 배율 설명(자동 보정 여부, 벽 간 px).</summary>
     [ObservableProperty] private string _calibrationText = "";
+    /// <summary>캔버스에 검출 박스를 그릴지(박스 숨기기 버튼).</summary>
+    [ObservableProperty] private bool _showBoxes = true;
 
     public ObservableCollection<BoxAnnotation> Detections { get; } = [];
+    /// <summary>샘플 이미지 목록(대기 + 완료).</summary>
     public ObservableCollection<FrameRow> Frames { get; } = [];
+    /// <summary>추론을 마친 샘플만(결과 표).</summary>
+    public ObservableCollection<FrameRow> DoneFrames { get; } = [];
 
     public CaptureSettings Capture => _main.Project.Capture;
     public IReadOnlyList<LabelClass> Classes => _main.Labeling.Classes;
 
-    public sealed record FrameRow(string File, int Live, int Dead, int Other, double Viability, double ConcentrationPerMl, double Ms)
+    /// <summary>샘플 이미지 한 장. 추론 전에는 '대기', 끝나면 그때의 검출 결과를 그대로 들고 있어 다시 고르면 재추론 없이 보여 준다(표의 숫자와 화면이 항상 일치).</summary>
+    public sealed partial class FrameRow(string path) : ObservableObject
     {
-        /// <summary>프레임 전체 경로와 일괄 추론 때의 검출 결과. 행을 선택하면 다시 추론하지 않고 이 값을 그대로 보여 준다(표의 숫자와 화면이 항상 일치).</summary>
-        public string Path { get; init; } = "";
-        public IReadOnlyList<Detection> Detections { get; init; } = [];
-        public CountResult? Count { get; init; }
-        public int SpanPx { get; init; }
-        public string FilterNote { get; init; } = "";
+        public string Path { get; } = path;
+        public string File { get; } = System.IO.Path.GetFileName(path);
+        /// <summary>목록과 표에 보이는 이름(확장자 제외).</summary>
+        public string Name { get; } = System.IO.Path.GetFileNameWithoutExtension(path);
+
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDone), nameof(StateText), nameof(Live), nameof(Dead), nameof(Other), nameof(Viability), nameof(ConcentrationPerMl))]
+        private CountResult? _count;
+        public IReadOnlyList<Detection> Detections { get; set; } = [];
+        public int SpanPx { get; set; }
+        public string FilterNote { get; set; } = "";
+        public double Ms { get; set; }
+
+        public bool IsDone => Count != null;
+        public string StateText => Count is null ? "대기" : Count.Total == 0 ? "세포 없음" : (Count.Viability * 100).ToString("F1", CultureInfo.InvariantCulture) + "%";
+        public int Live => Count?.Live ?? 0;
+        public int Dead => Count?.Dead ?? 0;
+        public int Other => Count?.Other ?? 0;
+        public double Viability => Count?.Viability ?? 0;
+        public double ConcentrationPerMl => Count?.ConcentrationPerMl ?? double.NaN;
     }
 
-    /// <summary>일괄 결과 표에서 선택한 행. 선택하면 그 프레임과 검출 박스를 화면에 표시한다.</summary>
-    [ObservableProperty] private FrameRow? _selectedFrame;
+    /// <summary>목록에서 고른 샘플. 고르면 그 이미지와 (있으면) 검출 결과를 화면에 표시한다.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CurrentName))] private FrameRow? _selectedFrame;
 
-    partial void OnSelectedFrameChanged(FrameRow? value)
+    /// <summary>큰 생존율 숫자(% 제외). 셀 세포가 없으면 "-".</summary>
+    public string ViabilityText => Result.Total > 0 ? (Result.Viability * 100).ToString("F1", CultureInfo.InvariantCulture) : "-";
+    public string ViabilityUnit => Result.Total > 0 ? "%" : "";
+    public string AggregateViabilityText => Aggregate.Total > 0 ? (Aggregate.Viability * 100).ToString("F1", CultureInfo.InvariantCulture) + "%" : "-";
+    partial void OnResultChanged(CountResult value) { OnPropertyChanged(nameof(ViabilityText)); OnPropertyChanged(nameof(ViabilityUnit)); }
+    partial void OnAggregateChanged(CountResult value) => OnPropertyChanged(nameof(AggregateViabilityText));
+
+    public string CurrentName => SelectedFrame?.Name ?? "이미지 없음";
+    public int PendingCount => Frames.Count(f => !f.IsDone);
+    public string ProgressText => Frames.Count == 0 ? "" : $"{DoneFrames.Count} / {Frames.Count} 완료";
+    public string RunText => IsBusy ? "추론 중..." : Frames.Count == 0 ? "추론 실행" : PendingCount > 0 ? $"남은 {PendingCount}장 추론 실행" : "전체 다시 추론";
+    public string DetectionText => SelectedFrame is { IsDone: true } ? $"검출 {Detections.Count}개 · 신뢰도 {ConfThreshold.ToString("0.##", CultureInfo.InvariantCulture)} 이상"
+        : SelectedFrame is null ? "왼쪽에서 이미지를 추가하세요" : "아직 추론하지 않았습니다";
+
+    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(RunText));
+
+    private void RefreshSummary()
     {
-        if (value is null || string.IsNullOrEmpty(value.Path)) return;
+        var done = Frames.Where(f => f.IsDone).ToList();
+        if (!done.SequenceEqual(DoneFrames)) { DoneFrames.Clear(); foreach (var f in done) DoneFrames.Add(f); }
+        Aggregate = CountingService.Aggregate(DoneFrames.Select(f => f.Count!).ToList());
+        OnPropertyChanged(nameof(PendingCount)); OnPropertyChanged(nameof(ProgressText)); OnPropertyChanged(nameof(RunText)); OnPropertyChanged(nameof(DetectionText));
+    }
+
+    partial void OnSelectedFrameChanged(FrameRow? value) => ShowFrame(value);
+
+    private void ShowFrame(FrameRow? value)
+    {
+        if (value is null) { ImagePath = ""; CurrentBitmap = null; SelectedBox = null; Detections.Clear(); Result = new CountResult(); OnPropertyChanged(nameof(DetectionText)); return; }
         try
         {
             ImagePath = value.Path;
             CurrentBitmap = ImageUtils.LoadBitmap(value.Path);
             ShowDetections(value.Detections.ToList());
-            if (value.Count != null) Result = value.Count;
+            Result = value.Count ?? new CountResult();
             InferenceMs = value.Ms;
             _lastFilterNote = value.FilterNote;
-            UpdateCalibrationText(value.SpanPx);
-            _main.Status = $"{value.File}: 검출 {value.Detections.Count}개 (일괄 추론 결과)";
+            if (value.IsDone) UpdateCalibrationText(value.SpanPx);
         }
-        catch (Exception ex) { _main.Status = $"프레임 표시 실패: {ex.Message}"; }
+        catch (Exception ex) { _main.Status = $"이미지 표시 실패: {ex.Message}"; }
+        OnPropertyChanged(nameof(DetectionText));
     }
 
     public InferenceViewModel(MainViewModel main)
@@ -121,11 +170,13 @@ public sealed partial class InferenceViewModel : ObservableObject
             ModelInfo = Detector is null ? "모델 없음"
                 : $"검출기: {Path.GetFileName(DetectorPath)} | 입력 {Detector.InputSize}px | {Detector.Provider} | {(Detector.SupportsBatch ? "타일 묶음 실행" : "타일 개별 실행(구형 내보내기)")}"
                   + (Classifier != null ? $" | 분류기 {Classifier.PatchSize}px" : "");
+            HasModel = Detector != null;
+            ModelName = Detector is null ? "모델 없음" : Path.GetFileName(DetectorPath);
             _main.Status = ModelInfo;
         }
         catch (Exception ex)
         {
-            ModelInfo = "로드 실패";
+            ModelInfo = "로드 실패"; HasModel = false; ModelName = "모델 없음";
             MessageBox.Show(ex.Message, "모델 로드 실패", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -162,35 +213,109 @@ public sealed partial class InferenceViewModel : ObservableObject
                 : $"배율 {um:F4} µm/px (수동값. 채널 높이를 입력하면 자동 보정)";
     }
 
+    // ---------- 샘플 목록 ----------
+
+    /// <summary>이미지를 목록에 대기 상태로 추가한다(이미 있는 파일은 건너뜀). 처음 추가한 것을 고른다.</summary>
+    public int AddSamples(IEnumerable<string> paths)
+    {
+        var have = Frames.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        FrameRow? first = null; var added = 0;
+        foreach (var p in paths.Select(Path.GetFullPath))
+        {
+            if (!ImageExts.Contains(Path.GetExtension(p).ToLowerInvariant()) || !have.Add(p)) continue;
+            var row = new FrameRow(p); Frames.Add(row); first ??= row; added++;
+        }
+        RefreshSummary();
+        if (first != null && SelectedFrame is null) SelectedFrame = first;
+        return added;
+    }
+
     [RelayCommand]
     private void BrowseImage()
     {
-        var dlg = new OpenFileDialog { Filter = "이미지|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff", Title = "추론할 이미지" };
+        var dlg = new OpenFileDialog { Filter = "이미지|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff", Title = "측정할 이미지 (여러 장 선택 가능)", Multiselect = true };
         if (dlg.ShowDialog() != true) return;
-        ImagePath = dlg.FileName;
-        try { CurrentBitmap = ImageUtils.LoadBitmap(ImagePath); SelectedBox = null; Detections.Clear(); Result = new CountResult(); }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "이미지 로드 실패"); }
+        var n = AddSamples(dlg.FileNames);
+        _main.Status = n == 0 ? "이미 목록에 있는 이미지입니다." : $"이미지 {n}장 추가. '{RunText}'을 누르면 추론합니다.";
     }
+
+    [RelayCommand]
+    private void AddFolder()
+    {
+        var dlg = new OpenFolderDialog { Title = "이미지 폴더 선택 (폴더의 모든 이미지를 목록에 추가)" };
+        if (dlg.ShowDialog() != true) return;
+        var n = AddSamples(ImagesIn(dlg.FolderName));
+        _main.Status = n == 0 ? "추가할 이미지가 없습니다." : $"이미지 {n}장 추가.";
+    }
+
+    [RelayCommand]
+    private void RemoveSample()
+    {
+        if (SelectedFrame is not { } row || IsBusy) return;
+        var i = Frames.IndexOf(row);
+        Frames.Remove(row);
+        SelectedFrame = Frames.Count == 0 ? null : Frames[Math.Min(i, Frames.Count - 1)];
+        RefreshSummary();
+    }
+
+    [RelayCommand]
+    private void ClearSamples()
+    {
+        if (IsBusy) return;
+        SelectedFrame = null; Frames.Clear(); RefreshSummary();
+    }
+
+    private static List<string> ImagesIn(string folder) => Directory.EnumerateFiles(folder)
+        .Where(f => ImageExts.Contains(Path.GetExtension(f).ToLowerInvariant()))
+        .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+
+    // ---------- 추론 ----------
 
     private bool CanRun() => !IsBusy;
 
+    /// <summary>주 버튼: 대기 중인 샘플을 모두 추론한다. 대기가 없으면 전체를 다시 추론한다(설정을 바꾼 뒤).</summary>
     [RelayCommand(CanExecute = nameof(CanRun))]
-    private async Task RunCurrentAsync()
+    private Task RunAsync()
     {
-        if (CurrentBitmap is null) { MessageBox.Show("이미지를 먼저 여세요."); return; }
-        if (Detector is null) { MessageBox.Show("모델을 먼저 불러오세요."); return; }
+        if (Frames.Count == 0) { MessageBox.Show("이미지를 먼저 추가하세요."); return Task.CompletedTask; }
+        var targets = Frames.Where(f => !f.IsDone).ToList();
+        return RunRowsAsync(targets.Count > 0 ? targets : Frames.ToList());
+    }
+
+    /// <summary>지금 보고 있는 이미지만 (다시) 추론한다.</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    private Task RunCurrentAsync()
+    {
+        if (SelectedFrame is null) { MessageBox.Show("이미지를 먼저 추가하세요."); return Task.CompletedTask; }
+        return RunRowsAsync([SelectedFrame]);
+    }
+
+    private async Task RunRowsAsync(List<FrameRow> rows)
+    {
+        if (Detector is null) { MessageBox.Show("모델을 먼저 불러오세요. 오른쪽 '검출 설정'의 '모델'에서 고르거나, 학습 화면에서 '측정에 사용'을 누르면 됩니다."); return; }
         IsBusy = true;
         try
         {
-            var bmp = CurrentBitmap;
-            var sw = Stopwatch.StartNew();
-            var (dets, roi, span) = await Task.Run(() => RunPipeline(bmp));
-            sw.Stop();
-            InferenceMs = sw.Elapsed.TotalMilliseconds;
-            ShowDetections(dets);
-            Result = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height, span);
-            UpdateCalibrationText(span);
-            _main.Status = $"검출 {dets.Count}개, {InferenceMs:F0} ms";
+            // SampleMedian 배경: 같은 폴더의 샘플들을 한 묶음으로 본다
+            var byFolder = Frames.GroupBy(f => Path.GetDirectoryName(f.Path) ?? "").ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(f => f.Path).ToList());
+            var done = 0;
+            foreach (var row in rows)
+            {
+                var folder = Path.GetDirectoryName(row.Path) ?? "";
+                var bmp = ImageUtils.LoadBitmap(row.Path);
+                var sw = Stopwatch.StartNew();
+                var (dets, roi, span) = await Task.Run(() => RunPipeline(bmp, null, folder, byFolder[folder]));
+                sw.Stop();
+                row.Detections = dets; row.SpanPx = span; row.FilterNote = _lastFilterNote; row.Ms = sw.Elapsed.TotalMilliseconds;
+                row.Count = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height, span);
+                RefreshSummary();
+                if (ReferenceEquals(row, SelectedFrame)) ShowFrame(row);
+                _main.Status = $"{++done}/{rows.Count} 처리 중...";
+            }
+            if (SelectedFrame is null || !SelectedFrame.IsDone) SelectedFrame = rows.FirstOrDefault();
+            _main.Status = rows.Count == 1
+                ? $"{rows[0].Name}: 검출 {rows[0].Detections.Count}개, {rows[0].Ms:F0} ms"
+                : $"{rows.Count}장 완료: 생존율 {Aggregate.Viability:P1}, 농도 {Aggregate.ConcentrationPerMl:0.00E+00} cells/mL";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "추론 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
         finally { IsBusy = false; }
@@ -199,56 +324,30 @@ public sealed partial class InferenceViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task RunFolderAsync()
     {
-        if (Detector is null) { MessageBox.Show("모델을 먼저 불러오세요."); return; }
         var dlg = new OpenFolderDialog { Title = "프레임 폴더 선택 (모든 이미지에 대해 카운트)" };
         if (dlg.ShowDialog() != true) return;
         await RunFolderAsync(dlg.FolderName);
     }
 
-    /// <summary>폴더의 모든 이미지를 추론해 일괄 결과 표를 채운다(시작 인수 --dir 에서도 호출).</summary>
+    /// <summary>폴더의 모든 이미지를 목록으로 바꾸고 추론한다(시작 인수 --dir 에서도 호출).</summary>
     public async Task RunFolderAsync(string folder)
     {
-        if (Detector is null) { MessageBox.Show("모델을 먼저 불러오세요."); return; }
-        var files = Directory.EnumerateFiles(folder)
-            .Where(f => ImageExts.Contains(Path.GetExtension(f).ToLowerInvariant()))
-            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+        var files = ImagesIn(folder);
         if (files.Count == 0) { MessageBox.Show("이미지가 없습니다."); return; }
-
-        IsBusy = true; SelectedFrame = null; Frames.Clear();
-        try
-        {
-            var results = new List<CountResult>();
-            var folderKey = folder;   // SampleMedian 모드: 폴더의 프레임들로 배경 중앙값
-            foreach (var f in files)
-            {
-                var bmp = ImageUtils.LoadBitmap(f);
-                var sw = Stopwatch.StartNew();
-                var (dets, roi, span) = await Task.Run(() => RunPipeline(bmp, null, folderKey, files));
-                sw.Stop();
-                var r = CountingService.Count(dets, Classes, Capture, roi.Width, roi.Height, span);
-                UpdateCalibrationText(span);
-                results.Add(r);
-                Frames.Add(new FrameRow(Path.GetFileName(f), r.Live, r.Dead, r.Other, r.Viability, r.ConcentrationPerMl, sw.Elapsed.TotalMilliseconds)
-                { Path = f, Detections = dets, Count = r, SpanPx = span, FilterNote = _lastFilterNote });
-                _main.Status = $"{Frames.Count}/{files.Count} 처리 중...";
-            }
-            Aggregate = CountingService.Aggregate(results);
-            SelectedFrame = Frames.FirstOrDefault();   // 완료되면 첫 프레임을 바로 보여 준다
-            _main.Status = $"{files.Count}프레임 완료: 생존율 {Aggregate.Viability:P1}, 농도 {Aggregate.ConcentrationPerMl:0.00E+00} cells/mL";
-        }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "일괄 추론 실패", MessageBoxButton.OK, MessageBoxImage.Error); }
-        finally { IsBusy = false; }
+        SelectedFrame = null; Frames.Clear();
+        AddSamples(files);
+        await RunRowsAsync(Frames.ToList());
     }
 
     [RelayCommand]
     private void ExportCsv()
     {
-        if (Frames.Count == 0) { MessageBox.Show("내보낼 결과가 없습니다."); return; }
+        if (DoneFrames.Count == 0) { MessageBox.Show("내보낼 결과가 없습니다."); return; }
         var dlg = new SaveFileDialog { Filter = "CSV|*.csv", FileName = "counts.csv" };
         if (dlg.ShowDialog() != true) return;
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder("file,live,dead,other,viability,concentration_per_ml,ms\n");
-        foreach (var r in Frames)
+        foreach (var r in DoneFrames)
             sb.Append(inv, $"{r.File},{r.Live},{r.Dead},{r.Other},{r.Viability:F4},{r.ConcentrationPerMl:E3},{r.Ms:F1}\n");
         sb.Append(inv, $"TOTAL,{Aggregate.Live},{Aggregate.Dead},{Aggregate.Other},{Aggregate.Viability:F4},{Aggregate.ConcentrationPerMl:E3},\n");
         File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);

@@ -117,7 +117,7 @@ public partial class LabelingView : UserControl
             if (vm.IsOverview) { Canvas.EnsureVisible(b.X, b.Y, b.Width, b.Height); return; }
             // 기본 배율: 세포가 캔버스 짧은 변의 1/4 보다 조금 작게. 주변 배경과 이웃 세포가 함께 보인다.
             var window = vm.CellWindowPx > 0 ? vm.CellWindowPx : 2 * Math.Max(b.Width, b.Height);
-            Canvas.CenterOn(b.CenterX, b.CenterY, _followZoom ?? Canvas.ZoomToShow(2.2 * window));
+            Canvas.CenterOn(b.CenterX, b.CenterY, _followZoom ?? Canvas.ZoomToShow(2.88 * window));
         });
     }
 }

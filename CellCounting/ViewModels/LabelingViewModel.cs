@@ -482,6 +482,10 @@ public sealed partial class LabelingViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanPrev))]
     private void PrevImage() => CurrentImage = Images[Images.IndexOf(CurrentImage!) - 1];
 
+    /// <summary>라벨링을 마치고 학습 화면으로 넘어간다.</summary>
+    [RelayCommand]
+    private void GoToTraining() => _main.Screen = 1;
+
     // ---------- 박스 편집 ----------
 
     [RelayCommand]
@@ -583,10 +587,14 @@ public sealed partial class LabelingViewModel : ObservableObject
             }, tiles: tiles));
             _main.Training.DatasetYaml = s.DataYaml;
             _main.MarkDirty(); // split 이 기록됨
-            var warn = s.SplitBySample ? "" : "\n\n주의: 샘플 ID 가 없어 이미지 단위로 분할했습니다. 같은 샘플의 프레임이 train/val 에 섞이면 성능이 과대평가됩니다. 폴더 단위로 이미지를 추가하면 폴더명이 샘플 ID 가 됩니다.";
+            var warn = s.ValImages == 0 ? "\n\n주의: 검증용(val) 이미지가 없어 이대로는 학습이 시작되지 않습니다. 이미지를 한 장 이상 더 라벨링한 뒤 다시 내보내세요."
+                : s.SplitByTile ? "\n\n주의: 라벨링한 이미지가 한 장뿐이라 그 이미지의 타일 일부를 검증용으로 뗐습니다. 학습은 되지만 같은 이미지로 채점하므로 mAP 는 실제보다 높게 나옵니다. 다른 샘플의 이미지를 더 라벨링하는 것이 좋습니다."
+                : s.SplitBySample ? "" : "\n\n주의: 샘플 ID 가 없어 이미지 단위로 분할했습니다. 같은 샘플의 프레임이 train/val 에 섞이면 성능이 과대평가됩니다. 폴더 단위로 이미지를 추가하면 폴더명이 샘플 ID 가 됩니다.";
             var preNote = pre.Enabled ? "\n\n전처리(ROI 크롭 + 배경 보정) 적용본을 PNG 로 저장했고 라벨은 ROI 기준으로 변환했습니다. 추론 탭도 같은 전처리를 거칩니다." : "";
             var unlabeled = Images.Where(i => i.Boxes.Count > 0 || i.IsDone).Sum(i => i.Boxes.Count(b => b.IsUnlabeled));
             if (unlabeled > 0) warn += $"\n\n주의: 미확정 박스 {unlabeled}개는 내보내지 않았습니다. 그 세포들은 학습에서 '배경'으로 취급되어 모델이 세포를 놓치도록 배웁니다. 판정하거나 지운 뒤 다시 내보내세요.";
+            if (s.SkippedClasses is { Count: > 0 } sk)
+                warn += $"\n\n라벨이 없는 클래스({string.Join(", ", sk)})는 데이터셋에서 뺐습니다. 이 모델은 그 클래스를 찾지 않습니다. 필요하면 라벨링한 뒤 다시 내보내고 학습하세요.";
             var tileNote = s.TileSize > 0 ? $"\n\n원본 {s.SourceImages}장을 {s.TileSize}px 타일(겹침 {pre.TileOverlap:P0})로 잘라 저장했습니다. 학습 입력 크기를 {s.TileSize} 로 맞췄습니다." : "";
             MessageBox.Show($"train {s.TrainImages}장/{s.TrainBoxes}박스, val {s.ValImages}장/{s.ValBoxes}박스\n{s.DataYaml}{tileNote}{preNote}{warn}", "내보내기 완료");
             _main.Status = $"YOLO 데이터셋 내보냄: {dlg.FolderName}";

@@ -118,9 +118,9 @@ public partial class AnnotationCanvas : UserControl
         var z = Math.Clamp((double)e.NewValue, 0.05, 40);
         c.Scale.ScaleX = c.Scale.ScaleY = z;
         // 화면상 선 굵기를 일정하게 유지
-        c.StrokeThickness = 1.5 / z;
+        c.StrokeThickness = 2.0 / z;
         c.SelectedStrokeThickness = 3.0 / z;
-        c.StrokeMargin = new Thickness(-1.5 / z);
+        c.StrokeMargin = new Thickness(-2.0 / z);
         c.SelectedStrokeMargin = new Thickness(-3.0 / z);
         c.UpdateHandles();
     }

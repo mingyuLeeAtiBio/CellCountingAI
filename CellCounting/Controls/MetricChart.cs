@@ -26,7 +26,7 @@ public sealed class MetricChart : Canvas
     public MetricChart()
     {
         ClipToBounds = true;
-        Background = new SolidColorBrush(Color.FromRgb(0x25, 0x25, 0x28));
+        Background = Brushes.Transparent;
         SizeChanged += (_, _) => Redraw();
     }
 
@@ -45,11 +45,11 @@ public sealed class MetricChart : Canvas
         Children.Clear();
         var w = ActualWidth; var h = ActualHeight;
         if (w <= 0 || h <= 0) return;
-        const double padL = 44, padR = 8, padT = 18, padB = 16;
+        const double padL = 44, padR = 8, padT = 40, padB = 18;
 
-        Children.Add(Text(Title, 6, 2, Brushes.Gainsboro, 11));
+        Children.Add(Text(Title, 0, 6, Sub, 14));
         var vals = Values;
-        if (vals is null || vals.Count == 0) { Children.Add(Text("데이터 없음", padL, h / 2, Brushes.Gray, 11)); return; }
+        if (vals is null || vals.Count == 0) { Children.Add(Text("데이터 없음", padL, h / 2, Dim, 11)); return; }
 
         var min = vals.Min(); var max = vals.Max();
         if (Math.Abs(max - min) < 1e-9) { max = min + 1e-3; }
@@ -61,19 +61,26 @@ public sealed class MetricChart : Canvas
         for (var k = 0; k <= 4; k++)
         {
             var v = min + (max - min) * k / 4; var y = Y(v);
-            Children.Add(new Line { X1 = padL, X2 = w - padR, Y1 = y, Y2 = y, Stroke = Brushes.DimGray, StrokeThickness = 0.5 });
-            Children.Add(Text(v.ToString("G3", CultureInfo.InvariantCulture), 2, y - 7, Brushes.Gray, 10));
+            Children.Add(new Line { X1 = padL, X2 = w - padR, Y1 = y, Y2 = y, Stroke = Grid, StrokeThickness = 1 });
+            Children.Add(Text(v.ToString("G3", CultureInfo.InvariantCulture), 2, y - 7, Dim, 10));
         }
-        Children.Add(Text("1", padL, h - padB + 1, Brushes.Gray, 10));
-        Children.Add(Text(vals.Count.ToString(), w - padR - 20, h - padB + 1, Brushes.Gray, 10));
+        Children.Add(Text("1", padL, h - padB + 1, Dim, 10));
+        Children.Add(Text(vals.Count.ToString(), w - padR - 20, h - padB + 1, Dim, 10));
 
-        var poly = new Polyline { Stroke = Stroke, StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round };
+        var poly = new Polyline { Stroke = Stroke, StrokeThickness = 2.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
         for (var i = 0; i < vals.Count; i++) poly.Points.Add(new Point(X(i), Y(vals[i])));
         Children.Add(poly);
 
         var last = vals[^1];
-        Children.Add(Text(last.ToString("G4", CultureInfo.InvariantCulture), w - padR - 48, padT - 14, Stroke, 11));
+        var big = Text(last.ToString("G3", CultureInfo.InvariantCulture), 0, 0, Ink, 22);
+        big.FontFamily = Mono; big.FontWeight = FontWeights.Medium; big.Width = w; big.TextAlignment = TextAlignment.Right;
+        Children.Add(big);
     }
+
+    // 디자인 토큰(Themes/Theme.xaml)과 같은 값
+    private static readonly Brush Ink = Solid(0x16, 0x20, 0x2B), Sub = Solid(0x46, 0x53, 0x5F), Dim = Solid(0x55, 0x62, 0x70), Grid = Solid(0xED, 0xF0, 0xF3);
+    private static FontFamily Mono => Application.Current?.TryFindResource("MonoFont") as FontFamily ?? new FontFamily("Consolas");
+    private static Brush Solid(byte r, byte g, byte b) { var s = new SolidColorBrush(Color.FromRgb(r, g, b)); s.Freeze(); return s; }
 
     private static TextBlock Text(string s, double x, double y, Brush b, double size)
     {

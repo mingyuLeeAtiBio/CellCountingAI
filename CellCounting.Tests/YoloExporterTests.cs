@@ -75,13 +75,50 @@ public class YoloExporterTests
     {
         var dir = TestImages.TempDir();
         var p = MakeProject(dir, samples: 3, framesPerSample: 1);   // 모두 f0.png
-        foreach (var i in p.Images) i.Split = "train";
         var outDir = Path.Combine(dir, "yolo");
 
         YoloExporter.Export(p, outDir, 0.2);
 
-        Assert.Equal(3, Directory.GetFiles(Path.Combine(outDir, "images", "train")).Length);
-        Assert.Equal(3, Directory.GetFiles(Path.Combine(outDir, "labels", "train")).Length);
+        Assert.Equal(3, Directory.GetFiles(Path.Combine(outDir, "images"), "*", SearchOption.AllDirectories).Length);
+        Assert.Equal(3, Directory.GetFiles(Path.Combine(outDir, "labels"), "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public void Export_LeavesOutClassesWithoutLabels_AndRenumbers()
+    {
+        var dir = TestImages.TempDir();
+        var p = MakeProject(dir, samples: 2, framesPerSample: 1);
+        var ids = p.Classes.OrderBy(c => c.Id).Select(c => c.Id).ToList();
+        Assert.True(ids.Count >= 4);
+        foreach (var b in p.Images.SelectMany(i => i.Boxes)) b.ClassId = b.ClassId == 0 ? ids[1] : ids[3];   // dead, debris 만 사용
+        var outDir = Path.Combine(dir, "yolo");
+
+        var s = YoloExporter.Export(p, outDir, 0.5);
+
+        var names = p.Classes.OrderBy(c => c.Id).Select(c => c.Name).ToList();
+        var yaml = File.ReadAllText(s.DataYaml);
+        Assert.Contains($"  0: {names[1]}\n", yaml);
+        Assert.Contains($"  1: {names[3]}\n", yaml);
+        Assert.DoesNotContain("  2:", yaml);
+        Assert.Equal(new[] { names[0], names[2] }, s.SkippedClasses);
+        var classIds = Directory.GetFiles(Path.Combine(outDir, "labels"), "*.txt", SearchOption.AllDirectories)
+            .SelectMany(File.ReadAllLines).Select(l => l.Split(' ')[0]).Distinct().OrderBy(x => x).ToList();
+        Assert.Equal(new[] { "0", "1" }, classIds);
+    }
+
+    [Fact]
+    public void ClassRemap_MapsModelNamesBackToProjectClasses()
+    {
+        var classes = new LabelProject().Classes.OrderBy(c => c.Id).ToList();
+        var names = OnnxDetector.ParseNames($"{{0: '{classes[1].Name}', 1: '{classes[3].Name.ToUpperInvariant()}'}}");
+        Assert.Equal(2, names!.Count);
+
+        Assert.Equal(new[] { classes[1].Id, classes[3].Id }, OnnxDetector.BuildClassRemap(names, classes));
+        Assert.Null(OnnxDetector.BuildClassRemap(null, classes));
+        // 프로젝트에 없는 이름: 같은 번호가 비어 있으면 그 번호, 이미 다른 이름이 차지했으면 버린다
+        Assert.Equal(0, classes[0].Id);
+        Assert.Equal(new[] { 0, 1 }, OnnxDetector.BuildClassRemap(["zzz", "yyy"], classes));
+        Assert.Equal(new[] { -1, 0 }, OnnxDetector.BuildClassRemap(["zzz", classes[0].Name], classes));
     }
 
     [Fact]

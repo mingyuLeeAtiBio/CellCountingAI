@@ -4,11 +4,20 @@
              xmlns:conv="clr-namespace:CellCounting.Converters"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <conv:HexToBrushConverter x:Key="HexToBrush" />
-        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
-        <conv:NullToVisibilityConverter x:Key="NullToVis" />
-        <conv:InverseBoolConverter x:Key="InverseBool" />
-        <conv:PercentConverter x:Key="Percent" />
-        <conv:ScientificConverter x:Key="Sci" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <conv:HexToBrushConverter x:Key="HexToBrush" />
+            <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+            <conv:NullToVisibilityConverter x:Key="NullToVis" />
+            <conv:InverseBoolConverter x:Key="InverseBool" />
+            <conv:PercentConverter x:Key="Percent" />
+            <conv:ScientificConverter x:Key="Sci" />
+            <conv:SameConverter x:Key="Same" />
+            <conv:StarConverter x:Key="Star" />
+            <conv:LineDashConverter x:Key="LineDash" />
+            <conv:PercentNumberConverter x:Key="PercentNumber" />
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

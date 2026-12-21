@@ -16,7 +16,11 @@ public sealed partial class BoxAnnotation : ObservableObject
     [ObservableProperty] private double _width;
     [ObservableProperty] private double _height;
     /// <summary>클래스 Id. <see cref="Unlabeled"/>(-1) 이면 아직 사람이 판정하지 않은 미확정 박스다.</summary>
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsUnlabeled))] private int _classId;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsUnlabeled), nameof(Line))] private int _classId;
+    /// <summary>클래스 Id → 선 모양. 프로젝트의 클래스 정의가 바뀔 때 한 번 채운다(박스마다 들고 다니지 않게).</summary>
+    public static IReadOnlyDictionary<int, LineStyle> ClassLines { get; set; } = new Dictionary<int, LineStyle>();
+    /// <summary>이 박스의 클래스 선 모양(미확정이면 실선으로 두고, 화면에서 미확정 파선을 따로 입힌다).</summary>
+    public LineStyle Line => ClassLines.GetValueOrDefault(ClassId, LineStyle.Solid);
     /// <summary>
     /// 규칙이나 모델이 추정한 클래스(-1 = 없음). 화면에는 보여 주지 않고 저장만 한다.
     /// 사람의 판정이 추정에 끌려가지 않게 하면서, 라벨링 뒤에 "사람과 추정이 다른 세포"를 다시 보는 검수에 쓴다.

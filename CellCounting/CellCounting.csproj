@@ -14,6 +14,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 앱에 포함하는 글꼴 (IBM Plex, SIL OFL 1.1) -->
+    <Resource Include="Fonts\*.ttf" />
+    <Content Include="Fonts\OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- MVVM 소스 생성기 (ObservableProperty / RelayCommand) -->
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <!-- ONNX 추론. DirectML은 CUDA 설치 없이 RTX GPU에서 동작한다.

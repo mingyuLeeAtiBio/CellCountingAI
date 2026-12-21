@@ -8,135 +8,197 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:TrainingViewModel}">
     <UserControl.Resources>
-        <Style TargetType="TextBlock" x:Key="Label">
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Margin" Value="0,0,8,0" />
+        <!-- 설정 한 줄: 이름(왼쪽) + 값(오른쪽) -->
+        <Style x:Key="Row" TargetType="DockPanel">
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="LastChildFill" Value="False" />
         </Style>
-        <Style TargetType="TextBox">
-            <Setter Property="Margin" Value="0,2" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Style x:Key="Value" TargetType="TextBox" BasedOn="{StaticResource Num}">
+            <Setter Property="Width" Value="120" />
+            <Setter Property="MinHeight" Value="38" />
+            <Setter Property="DockPanel.Dock" Value="Right" />
+        </Style>
+        <Style x:Key="PathLabel" TargetType="TextBlock" BasedOn="{StaticResource FieldName}">
+            <Setter Property="Margin" Value="0,8,0,4" />
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="8">
+    <Grid Margin="20,14,20,16">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="380" />
-            <ColumnDefinition Width="8" />
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="16" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <!-- 좌: 설정 -->
-        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
-            <StackPanel IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}">
-                <GroupBox Header="환경" Padding="6">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                        </Grid.RowDefinitions>
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="0">Python</TextBlock>
-                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding PythonExe}" />
-                        <Button Grid.Row="0" Grid.Column="2" Content="..." Command="{Binding BrowsePythonCommand}" Margin="4,0,0,0" Padding="8,0" />
+        <!-- 왼쪽: 무엇을 학습할지와 설정 -->
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,-12,0" Padding="0,0,12,0">
+            <Border Style="{StaticResource Card}" Padding="20,18,20,4" VerticalAlignment="Top">
+                <StackPanel>
+                    <Border Style="{StaticResource SegmentHost}" Margin="0,0,0,16">
+                        <UniformGrid Columns="2">
+                            <RadioButton Style="{StaticResource Segment}" Content="검출기" IsChecked="{Binding ClassifierMode, Converter={StaticResource InverseBool}}"
+                                         ToolTip="세포 위치와 종류를 찾는 YOLO 검출기" />
+                            <RadioButton Style="{StaticResource Segment}" Content="생/사 분류기" IsChecked="{Binding ClassifierMode}"
+                                         ToolTip="검출한 세포를 잘라 live/dead 만 다시 판정하는 2단계 분류기(선택)" />
+                        </UniformGrid>
+                    </Border>
 
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="1">스크립트 폴더</TextBlock>
-                        <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding MlDir}" />
+                    <StackPanel IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}">
+                        <!-- 검출기 -->
+                        <StackPanel Visibility="{Binding ClassifierMode, Converter={StaticResource BoolToVis}, ConverterParameter=invert}">
+                            <DockPanel Style="{StaticResource Row}">
+                                <ComboBox DockPanel.Dock="Right" Width="150" MinHeight="38" IsEditable="True" FontFamily="{StaticResource MonoFont}"
+                                          ItemsSource="{Binding BaseModelChoices}" Text="{Binding Config.BaseModel}" AutomationProperties.Name="기본 모델" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="기본 모델" />
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource Row}">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding Config.Epochs}" AutomationProperties.Name="Epochs" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="Epochs" />
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource Row}">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding Config.ImageSize}" AutomationProperties.Name="입력 크기" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="입력 크기" />
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource Row}">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding Config.BatchSize}" AutomationProperties.Name="배치" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="배치" />
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource Row}">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding Config.ValFraction}" AutomationProperties.Name="검증 비율" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="검증 비율" />
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource Row}">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding Config.RunName}" AutomationProperties.Name="런 이름" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="런 이름" ToolTip="출력 폴더 아래에 이 이름으로 결과가 저장됩니다" />
+                            </DockPanel>
+                            <Button Style="{StaticResource Primary}" Content="학습 시작" FontSize="15" MinHeight="48" Margin="0,2,0,0" Command="{Binding StartDetectorCommand}" AutomationProperties.Name="검출기 학습 시작" />
+                            <TextBlock Style="{StaticResource Sub}" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,14">
+                                Ultralytics 가중치는 AGPL-3.0 입니다. 상용 배포 시 Ultralytics 라이선스 구매 또는 Apache-2.0 계열(RF-DETR, D-FINE, YOLOX)로 교체를 검토하세요.
+                            </TextBlock>
+                        </StackPanel>
 
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="2">data.yaml</TextBlock>
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding DatasetYaml}" />
-                        <Button Grid.Row="2" Grid.Column="2" Content="..." Command="{Binding BrowseDatasetCommand}" Margin="4,0,0,0" Padding="8,0" />
+                        <!-- 생/사 분류기 -->
+                        <StackPanel Visibility="{Binding ClassifierMode, Converter={StaticResource BoolToVis}}">
+                            <DockPanel Style="{StaticResource Row}">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding Config.PatchSize}" AutomationProperties.Name="패치 크기" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="패치 크기" ToolTip="세포를 잘라 분류기에 넣는 크기(px)" />
+                            </DockPanel>
+                            <DockPanel Style="{StaticResource Row}">
+                                <TextBox Style="{StaticResource Value}" Text="{Binding Config.ClassifierEpochs}" AutomationProperties.Name="분류기 Epochs" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="Epochs" />
+                            </DockPanel>
+                            <Button Style="{StaticResource Primary}" Content="학습 시작" FontSize="15" MinHeight="48" Margin="0,2,0,0" Command="{Binding StartClassifierCommand}" AutomationProperties.Name="분류기 학습 시작" />
+                            <TextBlock Style="{StaticResource Sub}" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,14">
+                                같은 data.yaml 의 박스를 잘라 live/dead 패치 분류기를 학습합니다. 검출기는 세포 위치만, 분류기는 생사만 담당하는 ViabiLens 구조입니다. 결과는 '런 이름_cls'로 저장됩니다.
+                            </TextBlock>
+                        </StackPanel>
 
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="3">출력 폴더</TextBlock>
-                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding OutputDir}" />
-                        <Button Grid.Row="3" Grid.Column="2" Content="..." Command="{Binding BrowseOutputCommand}" Margin="4,0,0,0" Padding="8,0" />
-                    </Grid>
-                </GroupBox>
-
-                <Button Content="환경 점검 (Python / PyTorch / GPU)" Command="{Binding CheckEnvCommand}" Margin="0,6" Padding="6" />
-
-                <GroupBox Header="검출기 (YOLO)" Padding="6">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                        </Grid.RowDefinitions>
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="0">기본 모델</TextBlock>
-                        <ComboBox Grid.Row="0" Grid.Column="1" IsEditable="True" ItemsSource="{Binding BaseModelChoices}" Text="{Binding Config.BaseModel}" Margin="0,2" />
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="1">Epochs</TextBlock>
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Config.Epochs}" />
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="2">입력 크기</TextBlock>
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Config.ImageSize}" />
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="3">배치</TextBlock>
-                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Config.BatchSize}" />
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="4">검증 비율</TextBlock>
-                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Config.ValFraction}" />
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="5">런 이름</TextBlock>
-                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Config.RunName}" />
-                    </Grid>
-                </GroupBox>
-                <Button Content="▶ 검출기 학습 시작" Command="{Binding StartDetectorCommand}" Margin="0,6" Padding="6" FontWeight="Bold" />
-                <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap">
-                    Ultralytics 가중치는 AGPL-3.0 입니다. 상용 배포 시 Ultralytics 라이선스 구매 또는 Apache-2.0 계열(RF-DETR, D-FINE, YOLOX)로 교체를 검토하세요.
-                </TextBlock>
-
-                <GroupBox Header="2단계 생/사 분류기 (패치 CNN)" Padding="6" Margin="0,8,0,0">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition /><RowDefinition />
-                        </Grid.RowDefinitions>
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="0">패치 크기</TextBlock>
-                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Config.PatchSize}" />
-                        <TextBlock Style="{StaticResource Label}" Grid.Row="1">Epochs</TextBlock>
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Config.ClassifierEpochs}" />
-                    </Grid>
-                </GroupBox>
-                <Button Content="▶ 분류기 학습 시작" Command="{Binding StartClassifierCommand}" Margin="0,6" Padding="6" />
-                <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap">
-                    같은 data.yaml 의 박스를 잘라 live/dead 패치 분류기를 학습합니다. 검출기는 세포 위치만, 분류기는 생사만 담당하는 ViabiLens 구조입니다.
-                </TextBlock>
-            </StackPanel>
+                        <Expander>
+                            <Expander.Header>
+                                <TextBlock Text="경로와 Python" />
+                            </Expander.Header>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PathLabel}" Text="Python" Margin="0,0,0,4" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowsePythonCommand}" Margin="6,0,0,0" ToolTip="python.exe 선택" AutomationProperties.Name="Python 찾아보기" />
+                                    <TextBox Text="{Binding PythonExe}" ToolTip="{Binding PythonExe}" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource PathLabel}" Text="스크립트 폴더" />
+                                <TextBox Text="{Binding MlDir}" ToolTip="{Binding MlDir}" />
+                                <TextBlock Style="{StaticResource PathLabel}" Text="data.yaml" ToolTip="라벨링 화면에서 '데이터셋 내보내기'를 하면 자동으로 채워집니다" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseDatasetCommand}" Margin="6,0,0,0" ToolTip="data.yaml 선택" AutomationProperties.Name="data.yaml 찾아보기" />
+                                    <TextBox Text="{Binding DatasetYaml}" ToolTip="{Binding DatasetYaml}" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource PathLabel}" Text="출력 폴더" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseOutputCommand}" Margin="6,0,0,0" ToolTip="출력 폴더 선택" AutomationProperties.Name="출력 폴더 찾아보기" />
+                                    <TextBox Text="{Binding OutputDir}" ToolTip="{Binding OutputDir}" />
+                                </DockPanel>
+                                <Button Content="환경 점검 (Python / PyTorch / GPU)" Command="{Binding CheckEnvCommand}" Margin="0,12,0,0" MinHeight="40" />
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </ScrollViewer>
 
-        <!-- 우: 진행/로그 -->
-        <Grid Grid.Column="2">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="180" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
+        <!-- 오른쪽: 진행 상황(위) + 만든 모델(아래) -->
+        <DockPanel Grid.Column="2">
+            <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Padding="20,14" Margin="0,16,0,0">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Outline}" Content="자동 라벨에 사용" MinHeight="44" Padding="16,0" Margin="0,0,8,0" Command="{Binding UseInLabelingCommand}"
+                                ToolTip="라벨링 화면의 자동 라벨(P)이 이 모델을 쓰게 합니다" />
+                        <Button Style="{StaticResource Primary}" Content="측정에 사용" MinHeight="44" Padding="20,0" Command="{Binding UseInInferenceCommand}"
+                                ToolTip="측정 화면이 이 모델을 쓰게 합니다" />
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding LastOnnxName}" ToolTip="{Binding LastOnnxPath}" FontWeight="Medium" FontSize="15" TextTrimming="CharacterEllipsis">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasOnnx}" Value="True"><Setter Property="FontFamily" Value="{StaticResource MonoFont}" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource Sub}" Text="측정에 사용하면 측정 화면 오른쪽 위의 모델 표시가 이 모델로 바뀝니다." TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
-            <DockPanel Grid.Row="0" Margin="0,0,0,6">
-                <Button DockPanel.Dock="Right" Content="■ 중단" Command="{Binding StopCommand}" Padding="10,4" Margin="6,0,0,0" />
-                <Button DockPanel.Dock="Right" Content="추론 탭에서 사용" Command="{Binding UseInInferenceCommand}" Padding="10,4" Margin="6,0,0,0" />
-                <Button DockPanel.Dock="Right" Content="자동 라벨에 사용" Command="{Binding UseInLabelingCommand}" Padding="10,4" Margin="6,0,0,0" ToolTip="라벨링 탭의 자동 라벨(P) 모델로 지정합니다" />
-                <StackPanel>
-                    <TextBlock>
-                        <Run Text="{Binding Stage}" FontWeight="Bold" />
-                        <Run Text="  epoch " /><Run Text="{Binding CurrentEpoch}" /><Run Text=" / " /><Run Text="{Binding TotalEpochs}" />
-                    </TextBlock>
-                    <ProgressBar Height="14" Value="{Binding Progress}" Maximum="100" Margin="0,4,0,0" />
-                </StackPanel>
-            </DockPanel>
+            <Border Style="{StaticResource Card}" Padding="20,16,20,18">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource DangerOutline}" Content="중단" MinHeight="38" Command="{Binding StopCommand}" Margin="12,0,0,0" />
+                        <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSub}" VerticalAlignment="Center">
+                            <Run Text="{Binding CurrentEpoch, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding TotalEpochs, Mode=OneWay}" /><Run Text=" epoch" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding Stage}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <ProgressBar DockPanel.Dock="Top" Value="{Binding Progress}" Maximum="100" Margin="0,14" />
 
-            <UniformGrid Grid.Row="1" Columns="2">
-                <ctrl:MetricChart Values="{Binding LossValues}" Title="train loss" Stroke="OrangeRed" Margin="0,0,4,0" />
-                <ctrl:MetricChart Values="{Binding MapValues}" Title="mAP50 / val acc" Stroke="DeepSkyBlue" Margin="4,0,0,0" />
-            </UniformGrid>
+                    <!-- 로그 -->
+                    <Border DockPanel.Dock="Bottom" Height="150" Margin="0,14,0,0" CornerRadius="8" Background="{StaticResource LogBg}" Padding="6,8,4,8">
+                        <Grid>
+                            <ListBox x:Name="LogBox" ItemsSource="{Binding Log}" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                                     Foreground="{StaticResource LogText}"
+                                     VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <!-- 긴 줄(명령줄, 경로)은 창 너비에 맞춰 줄바꿈한다 -->
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource BareItem}">
+                                        <Setter Property="Foreground" Value="{StaticResource LogText}" />
+                                        <Setter Property="Padding" Value="8,2" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <ContentPresenter Margin="{TemplateBinding Padding}" />
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                            </ListBox>
+                            <Button Content="로그 지우기" Command="{Binding ClearLogCommand}" HorizontalAlignment="Right" VerticalAlignment="Top" MinHeight="28" Padding="10,0" FontSize="12" Margin="0,0,14,0" />
+                        </Grid>
+                    </Border>
 
-            <DockPanel Grid.Row="2" Margin="0,6,0,2">
-                <Button DockPanel.Dock="Right" Content="로그 지우기" Command="{Binding ClearLogCommand}" Padding="8,2" />
-                <TextBlock Text="{Binding LastOnnxPath, StringFormat='ONNX: {0}'}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="LightGreen" />
-            </DockPanel>
-            <ListBox Grid.Row="3" x:Name="LogBox" ItemsSource="{Binding Log}" FontFamily="Consolas" FontSize="11"
-                     Background="#161616" Foreground="Gainsboro"
-                     VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
-        </Grid>
+                    <UniformGrid Columns="2">
+                        <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="16,10,16,12" Margin="0,0,8,0">
+                            <ctrl:MetricChart Values="{Binding LossValues}" Title="train loss" Stroke="#B26A00" />
+                        </Border>
+                        <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="16,10,16,12" Margin="8,0,0,0">
+                            <ctrl:MetricChart Values="{Binding MapValues}" Title="mAP50 / val acc" Stroke="{StaticResource Accent}" />
+                        </Border>
+                    </UniformGrid>
+                </DockPanel>
+            </Border>
+        </DockPanel>
     </Grid>
 </UserControl>

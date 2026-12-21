@@ -52,9 +52,12 @@ public class TilingAndCalibrationTests
 
         Assert.Equal(640, s.TileSize);
         Assert.Equal(1, s.SourceImages);
-        Assert.Equal(6, s.TrainImages);
+        // 원본이 한 장뿐이면 타일 6개 중 오른쪽 아래 1개를 검증용으로 뗀다
+        Assert.True(s.SplitByTile);
+        Assert.Equal((5, 1), (s.TrainImages, s.ValImages));
+        Assert.True(File.Exists(Path.Combine(dir, "yolo", "images", "val", "f0_r1c2.png")));
         var imgDir = Path.Combine(dir, "yolo", "images", "train");
-        Assert.Equal(6, Directory.GetFiles(imgDir, "*.png").Length);
+        Assert.Equal(5, Directory.GetFiles(imgDir, "*.png").Length);
         var (w, h) = ImageUtils.ReadSize(Path.Combine(imgDir, "f0_r0c0.png"));
         Assert.Equal((640, 640), (w, h));
 
@@ -80,6 +83,30 @@ public class TilingAndCalibrationTests
         var s = YoloExporter.Export(p, Path.Combine(dir, "yolo"), 0.2, tiles: new YoloExporter.TileOptions(640));
         Assert.Equal(1, s.TrainImages);
         Assert.True(File.Exists(Path.Combine(dir, "yolo", "images", "train", "a.png")));
+    }
+
+    [Fact]
+    public void Export_AfterAddingSecondImage_GetsValidationImage_AndLeavesNoStaleCopies()
+    {
+        var dir = TestImages.TempDir(); var outDir = Path.Combine(dir, "yolo");
+        var p = new LabelProject();
+        void Add(string n)
+        {
+            var path = TestImages.WriteSolidPng(Path.Combine(dir, n), 1300, 700, (180, 180, 190));
+            var item = new ImageItem { Path = path, Width = 1300, Height = 700 };
+            item.Boxes.Add(new BoxAnnotation { X = 100, Y = 100, Width = 20, Height = 20, ClassId = 0 });
+            p.Images.Add(item);
+        }
+        Add("a.png");
+        YoloExporter.Export(p, outDir, 0.2, tiles: new YoloExporter.TileOptions(640));
+        Add("b.png");
+        var s = YoloExporter.Export(p, outDir, 0.2, tiles: new YoloExporter.TileOptions(640));
+
+        Assert.False(s.SplitByTile);
+        Assert.Equal((6, 6), (s.TrainImages, s.ValImages));
+        string[] Names(string split) => Directory.GetFiles(Path.Combine(outDir, "images", split)).Select(f => Path.GetFileName(f)).ToArray();
+        Assert.Equal(6, Names("train").Length); Assert.Equal(6, Names("val").Length);
+        Assert.Empty(Names("train").Intersect(Names("val")));
     }
 
     // ---------- 배율 자동 보정 ----------

@@ -7,7 +7,8 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}"
-        Title="{Binding Title}" Height="860" Width="1400" MinWidth="960" MinHeight="600"
+        Style="{StaticResource AppWindow}"
+        Title="{Binding Title}" Height="860" Width="1400" MinWidth="1100" MinHeight="640"
         WindowStartupLocation="Manual" WindowState="Maximized">
     <Window.InputBindings>
         <KeyBinding Modifiers="Ctrl" Key="S" Command="{Binding SaveProjectCommand}" />
@@ -15,27 +16,126 @@
         <KeyBinding Modifiers="Ctrl" Key="N" Command="{Binding NewProjectCommand}" />
     </Window.InputBindings>
     <DockPanel>
-        <Menu DockPanel.Dock="Top">
-            <MenuItem Header="프로젝트(_P)">
-                <MenuItem Header="새로 만들기" Command="{Binding NewProjectCommand}" InputGestureText="Ctrl+N" />
-                <MenuItem Header="열기..." Command="{Binding OpenProjectCommand}" InputGestureText="Ctrl+O" />
-                <MenuItem Header="저장" Command="{Binding SaveProjectCommand}" InputGestureText="Ctrl+S" />
-                <MenuItem Header="다른 이름으로 저장..." Command="{Binding SaveProjectAsCommand}" />
-                <Separator />
-                <MenuItem Header="끝내기" Click="Exit_Click" />
-            </MenuItem>
-        </Menu>
+        <!-- 상단 바: 앱 이름 + 프로젝트(실험) | 모드 전환 | 화면마다 다른 오른쪽 칸 -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource Bg1}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="20,9">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="CellCounter" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <ToggleButton x:Name="ProjectButton" Style="{StaticResource DropButton}" VerticalAlignment="Center" MaxWidth="340"
+                                  AutomationProperties.Name="프로젝트 메뉴"
+                                  ToolTip="{Binding ProjectPath, TargetNullValue='아직 저장하지 않은 프로젝트'}">
+                        <TextBlock Text="{Binding ProjectName}" TextTrimming="CharacterEllipsis" />
+                    </ToggleButton>
+                    <Popup IsOpen="{Binding IsChecked, ElementName=ProjectButton, Mode=TwoWay}" PlacementTarget="{Binding ElementName=ProjectButton}"
+                           Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                        <Border Margin="0,4,8,8" Padding="4" MinWidth="240" Background="{StaticResource Bg1}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="10"
+                                TextElement.Foreground="{StaticResource Text}">
+                            <StackPanel ButtonBase.Click="ProjectMenu_Click">
+                                <Button Style="{StaticResource MenuRow}" Content="새 프로젝트" Tag="Ctrl+N" Command="{Binding NewProjectCommand}" />
+                                <Button Style="{StaticResource MenuRow}" Content="열기..." Tag="Ctrl+O" Command="{Binding OpenProjectCommand}" />
+                                <Button Style="{StaticResource MenuRow}" Content="저장" Tag="Ctrl+S" Command="{Binding SaveProjectCommand}" />
+                                <Button Style="{StaticResource MenuRow}" Content="다른 이름으로 저장..." Command="{Binding SaveProjectAsCommand}" />
+                                <Border Height="1" Margin="4" Background="{StaticResource LineSoft}" />
+                                <Button Style="{StaticResource MenuRow}" Content="끝내기" Click="Exit_Click" />
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </StackPanel>
+
+                <Border Grid.Column="1" Style="{StaticResource SegmentHost}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="ModeMeasure" Style="{StaticResource Segment}" Content="측정" Checked="Mode_Checked" Margin="0,0,4,0"
+                                     ToolTip="이미지를 넣고 생존율과 농도를 잽니다" />
+                        <RadioButton x:Name="ModeModel" Style="{StaticResource Segment}" Content="모델 만들기" Checked="Mode_Checked"
+                                     ToolTip="라벨링하고 학습해서 측정에 쓸 모델을 만듭니다" />
+                    </StackPanel>
+                </Border>
+
+                <Grid Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <!-- 측정: 현재 모델 -->
+                    <Border x:Name="RightMeasure" CornerRadius="8" Padding="12,0" Height="36" ToolTip="{Binding Inference.ModelInfo}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{StaticResource Selected}" />
+                                <Setter Property="TextElement.Foreground" Value="{StaticResource AccentText}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Inference.HasModel}" Value="False">
+                                        <Setter Property="Background" Value="{StaticResource Bg0}" />
+                                        <Setter Property="TextElement.Foreground" Value="{StaticResource TextDim}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center" Fill="{Binding (TextElement.Foreground), ElementName=RightMeasure}" />
+                            <TextBlock x:Name="ModelLabel" FontSize="13" Text="모델" Margin="0,0,6,0" Visibility="{Binding Inference.HasModel, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock FontSize="13" Text="{Binding Inference.ModelName}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Inference.HasModel}" Value="True"><Setter Property="FontFamily" Value="{StaticResource MonoFont}" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                    <!-- 라벨링: 데이터셋 내보내기 -->
+                    <Button x:Name="RightLabel" Style="{StaticResource Outline}" MinHeight="36" Content="데이터셋 내보내기" Command="{Binding Labeling.ExportYoloCommand}"
+                            ToolTip="YOLO 학습용 데이터셋으로 내보냅니다. 박스가 있거나 '완료' 표시된 이미지만 내보내고, 파선(미확정) 박스는 제외합니다. 전처리가 켜져 있으면 ROI 크롭·배경 보정본이 저장됩니다." />
+                    <!-- 학습: GPU 상태. 누르면 환경 점검 -->
+                    <Button x:Name="RightTrain" Command="{Binding Training.CheckEnvCommand}" BorderThickness="0" Background="Transparent"
+                            ToolTip="눌러서 환경 점검(Python / PyTorch / GPU)을 실행합니다. 결과는 로그에 나옵니다.">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{StaticResource LineInput}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Training.GpuAvailable}" Value="True"><Setter Property="Fill" Value="{StaticResource Accent}" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding Training.GpuAvailable}" Value="False"><Setter Property="Fill" Value="{StaticResource Danger}" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding Training.GpuText}" Foreground="{StaticResource AccentText}" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- 모델 만들기 모드의 보조 탭 + 데이터 요약 -->
+        <Border x:Name="SubTabs" DockPanel.Dock="Top" Background="{StaticResource Bg1}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="20,0">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" VerticalAlignment="Center">
+                    <Run Text="라벨 " /><Run Text="{Binding Labeling.TotalBoxes, Mode=OneWay}" /><Run Text="개 · 이미지 " /><Run Text="{Binding Labeling.Images.Count, Mode=OneWay}" /><Run Text="장 중 " /><Run Text="{Binding Labeling.LabeledCount, Mode=OneWay}" /><Run Text="장 완료" />
+                </TextBlock>
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="SubLabel" Style="{StaticResource SubTab}" Content="1. 라벨링" Checked="Sub_Checked" Margin="0,0,4,0" />
+                    <RadioButton x:Name="SubTrain" Style="{StaticResource SubTab}" Content="2. 학습" Checked="Sub_Checked" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
         <StatusBar DockPanel.Dock="Bottom">
             <TextBlock Text="{Binding Status}" />
         </StatusBar>
-        <TabControl x:Name="Tabs">
-            <TabItem Header="  1. 라벨링  ">
+
+        <!-- 화면 전환용. 탭 머리는 숨기고 위의 버튼들로 바꾼다. 순서 = MainViewModel.Screen -->
+        <TabControl x:Name="Tabs" SelectedIndex="{Binding Screen, Mode=TwoWay}">
+            <TabItem Header="라벨링" Visibility="Collapsed">
                 <views:LabelingView DataContext="{Binding Labeling}" />
             </TabItem>
-            <TabItem Header="  2. 학습  ">
+            <TabItem Header="학습" Visibility="Collapsed">
                 <views:TrainingView DataContext="{Binding Training}" />
             </TabItem>
-            <TabItem Header="  3. 추론 / 카운팅  ">
+            <TabItem Header="측정" Visibility="Collapsed">
                 <views:InferenceView DataContext="{Binding Inference}" />
             </TabItem>
         </TabControl>

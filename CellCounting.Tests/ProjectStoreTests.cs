@@ -34,6 +34,6 @@ public class ProjectStoreTests
         var b = Assert.Single(it.Boxes);
         Assert.Equal(1.5, b.X); Assert.Equal(12, b.Height); Assert.Equal(1, b.ClassId);
         Assert.True(b.IsPredicted); Assert.Equal(0.9f, b.Confidence);
-        Assert.Equal("#E74C3C", b.ColorHex);   // dead 색상이 클래스 정의에서 복원됨
+        Assert.Equal("#B93A07", b.ColorHex);   // dead 색상이 클래스 정의에서 복원됨
     }
 }

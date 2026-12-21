@@ -31,6 +31,15 @@ public sealed partial class TrainingViewModel : ObservableObject
     [ObservableProperty] private double _progress;
     [ObservableProperty] private string _lastOnnxPath = "";
     [ObservableProperty] private string _lastMetrics = "";
+    /// <summary>설정 칸에서 검출기와 생/사 분류기 중 어느 쪽을 보고 있는지.</summary>
+    [ObservableProperty] private bool _classifierMode;
+    /// <summary>환경 점검 결과에서 읽은 GPU 상태(상단 바 표시). null = 아직 점검하지 않음.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(GpuText))] private bool? _gpuAvailable;
+    public string GpuText => GpuAvailable switch { true => "GPU 사용 가능", false => "GPU 없음 (CPU 학습)", _ => "GPU 확인 전" };
+    /// <summary>방금 만든 모델 파일 이름(없으면 안내 문구).</summary>
+    public string LastOnnxName => string.IsNullOrEmpty(LastOnnxPath) ? "아직 만든 모델이 없습니다" : Path.GetFileName(LastOnnxPath);
+    public bool HasOnnx => !string.IsNullOrEmpty(LastOnnxPath);
+    partial void OnLastOnnxPathChanged(string value) { OnPropertyChanged(nameof(LastOnnxName)); OnPropertyChanged(nameof(HasOnnx)); }
 
     public ObservableCollection<double> LossValues { get; } = [];
     public ObservableCollection<double> MapValues { get; } = [];
@@ -124,6 +133,7 @@ public sealed partial class TrainingViewModel : ObservableObject
         else
             _main.Inference.DetectorPath = LastOnnxPath;
         _main.Inference.LoadModelsCommand.Execute(null);
+        _main.Status = $"측정에 사용할 모델로 지정: {Path.GetFileName(LastOnnxPath)}";
     }
 
     [RelayCommand]
@@ -171,6 +181,7 @@ public sealed partial class TrainingViewModel : ObservableObject
         {
             case "status":
                 Stage = ev.GetProperty("message").GetString() ?? Stage;
+                if (Stage.Contains("CUDA 사용 가능: True")) GpuAvailable = true; else if (Stage.Contains("CUDA 사용 가능: False")) GpuAvailable = false;
                 AppendLog("[status] " + Stage);
                 break;
             case "epoch":

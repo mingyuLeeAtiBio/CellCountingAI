@@ -56,7 +56,7 @@ public class KeyboardLabelingTests
 
         var first = vm.GalleryItems[0];
         Assert.Equal(0, first.ClassId); Assert.False(first.IsPredicted); Assert.False(first.IsUnlabeled);
-        Assert.Equal("#2ECC71", first.ColorHex);
+        Assert.Equal("#0B7A75", first.ColorHex);
         Assert.Same(vm.GalleryItems[1], vm.SelectedBox);    // 다음 미확정으로 이동
         Assert.True(main.IsDirty);
 

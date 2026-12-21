@@ -2,13 +2,12 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ctrl="clr-namespace:CellCounting.Controls"
-             x:Name="Self"
-             Background="#141414">
+             x:Name="Self">
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="6,3,6,2">
-            <TextBlock DockPanel.Dock="Right" Foreground="Gray" FontSize="11"
+            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource TextDim}" FontSize="12"
                        Text="드래그: 클래스 변경 (다중 선택 가능) · 클릭: 캔버스 선택 · 더블클릭: 확대 · Ctrl+Z: 되돌리기" />
-            <TextBlock FontWeight="Bold" FontSize="11" Foreground="Gainsboro" Text="{Binding Title, ElementName=Self}" />
+            <TextBlock FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource Text}" Text="{Binding Title, ElementName=Self}" />
         </DockPanel>
         <!-- 클래스 수만큼 ClassGallery 를 가로로 균등 배치 -->
         <ItemsControl ItemsSource="{Binding Bins, ElementName=Self}" Margin="4,0,4,4">

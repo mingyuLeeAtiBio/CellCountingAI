@@ -23,113 +23,194 @@
         <KeyBinding Key="F" Command="{Binding ToggleOverviewCommand}" />
         <KeyBinding Modifiers="Ctrl" Key="Z" Command="{Binding UndoCommand}" />
     </UserControl.InputBindings>
+    <UserControl.Resources>
+        <Style x:Key="Section" TargetType="Expander" BasedOn="{StaticResource {x:Type Expander}}" />
+        <Style x:Key="SectionTitle" TargetType="TextBlock" />
+        <!-- 접힌 상태에서도 현재 값을 알 수 있게 제목 옆에 붙이는 요약 -->
+        <Style x:Key="SectionSummary" TargetType="TextBlock" BasedOn="{StaticResource Sub}">
+            <Setter Property="Margin" Value="10,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource FieldName}">
+            <Setter Property="Width" Value="104" />
+        </Style>
+        <!-- 클래스 표시: 색 + 선 모양(실선/파선/점선). 미확정은 어두운 파선 -->
+        <DataTemplate x:Key="ClassSwatch">
+            <Rectangle x:Name="R" Width="14" Height="14" RadiusX="3" RadiusY="3" StrokeThickness="2" VerticalAlignment="Center"
+                       Stroke="{Binding ColorHex, Converter={StaticResource HexToBrush}}"
+                       StrokeDashArray="{Binding Line, Converter={StaticResource LineDash}}" />
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Id}" Value="-1">
+                    <Setter TargetName="R" Property="Stroke" Value="{StaticResource Text}" />
+                    <Setter TargetName="R" Property="StrokeDashArray" Value="2 1.5" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
 
-    <Grid>
+    <Grid Margin="20,14,20,16">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="240" />
-            <ColumnDefinition Width="4" />
+            <ColumnDefinition Width="210" />
+            <ColumnDefinition Width="16" />
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="4" />
-            <ColumnDefinition Width="260" MinWidth="220" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="290" />
         </Grid.ColumnDefinitions>
 
-        <!-- 좌: 이미지 목록 -->
-        <DockPanel Grid.Column="0" Margin="6">
-            <TextBlock DockPanel.Dock="Top" FontWeight="Bold" Margin="0,0,0,4">이미지</TextBlock>
-            <UniformGrid DockPanel.Dock="Top" Columns="2" Margin="0,0,0,4">
-                <Button Content="파일 추가" Command="{Binding AddImagesCommand}" Margin="0,0,2,0" />
-                <Button Content="폴더 추가" Command="{Binding AddFolderCommand}" Margin="2,0,0,0" />
-            </UniformGrid>
-            <Button DockPanel.Dock="Top" Content="현재 이미지 제거" Command="{Binding RemoveCurrentImageCommand}" Margin="0,0,0,4" />
-            <TextBlock DockPanel.Dock="Bottom" Foreground="Gray" FontSize="11" Margin="0,4,0,0">
-                <Run Text="라벨 완료 " /><Run Text="{Binding LabeledCount, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding Images.Count, Mode=OneWay}" />
-                <Run Text="  박스 " /><Run Text="{Binding TotalBoxes, Mode=OneWay}" />
-            </TextBlock>
-            <ListBox ItemsSource="{Binding Images}" SelectedItem="{Binding CurrentImage}"
-                     VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="✔ " Foreground="LimeGreen" Visibility="{Binding IsDone, Converter={StaticResource BoolToVis}}" />
-                            <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding Boxes.Count, StringFormat=' ({0})'}" Foreground="Gray" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-        </DockPanel>
-        <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="#444" />
+        <!-- 왼쪽: 이미지 목록 -->
+        <Border Grid.Column="0" Style="{StaticResource Card}">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,-4,-6,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource IconButton}" Content="&#xE76B;" Command="{Binding PrevImageCommand}" ToolTip="이전 이미지 (A)" AutomationProperties.Name="이전 이미지" />
+                        <Button Style="{StaticResource IconButton}" Content="&#xE76C;" Command="{Binding NextImageCommand}" ToolTip="다음 이미지 (D)" AutomationProperties.Name="다음 이미지" />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource CardTitle}" Text="이미지" VerticalAlignment="Center" />
+                </DockPanel>
+                <Button DockPanel.Dock="Bottom" Content="완료로 표시" Tag="Space" Command="{Binding ToggleDoneCommand}" Margin="0,8,0,0" MinHeight="40"
+                        ToolTip="이 이미지의 완료 표시를 켜고 끕니다. 완료한 이미지는 박스가 없어도 학습 데이터에 들어갑니다." />
+                <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <Button Style="{StaticResource AddButton}" Content="+ 이미지 추가" Command="{Binding AddImagesCommand}" />
+                    <Button Grid.Column="1" Style="{StaticResource IconButton}" Content="&#xE8F4;" Command="{Binding AddFolderCommand}" Margin="4,0,0,0" ToolTip="폴더째 추가" AutomationProperties.Name="폴더째 추가" />
+                    <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE74D;" Command="{Binding RemoveCurrentImageCommand}" ToolTip="현재 이미지를 목록에서 제거" AutomationProperties.Name="현재 이미지 제거" />
+                </Grid>
+                <ListBox ItemsSource="{Binding Images}" SelectedItem="{Binding CurrentImage}"
+                         VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel ToolTip="{Binding FileName}">
+                                <TextBlock x:Name="State" DockPanel.Dock="Right" FontSize="13" FontWeight="Normal" Foreground="{StaticResource TextDim}" Margin="8,0,0,0" VerticalAlignment="Center"
+                                           Text="{Binding Boxes.Count, StringFormat='{}{0}개'}" />
+                                <TextBlock Text="{Binding FileName}" FontFamily="{StaticResource MonoFont}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsDone}" Value="True">
+                                    <Setter TargetName="State" Property="Text" Value="완료" />
+                                    <Setter TargetName="State" Property="Foreground" Value="{StaticResource AccentText}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
 
-        <!-- 중앙: 캔버스 -->
-        <DockPanel Grid.Column="2">
-            <ToolBarTray DockPanel.Dock="Top">
-                <ToolBar>
-                    <Button Content="◀ 이전 (A)" Command="{Binding PrevImageCommand}" />
-                    <Button Content="다음 (D) ▶" Command="{Binding NextImageCommand}" />
-                    <Separator />
-                    <Button Content="완료 (Space)" ToolTip="프레임 완료 표시를 켜고 끕니다" Command="{Binding ToggleDoneCommand}" />
-                    <Separator />
-                    <Button Content="후보 박스 (C)" Click="FocusCanvas_Click" Command="{Binding ProposeCandidatesCommand}" ToolTip="배경 보정 이미지에서 밝기 편차 블롭을 찾아 박스를 제안합니다(점선). 모델이 없어도 동작합니다." />
-                    <Button Content="자동 라벨 (P)" Click="FocusCanvas_Click" Command="{Binding AutoLabelCommand}" ToolTip="오른쪽 패널의 '자동 라벨'에서 고른 모델로 박스를 제안합니다(점선)" />
-                    <Button Content="예측 확정 (Enter)" Command="{Binding AcceptPredictedCommand}" />
-                    <Button Content="예측 제거" Command="{Binding RemovePredictedCommand}" />
-                    <Separator />
-                    <Button Content="삭제 (Del)" ToolTip="선택한 박스를 지웁니다" Command="{Binding DeleteSelectedBoxCommand}" />
-                    <Button Content="모두 지우기" Command="{Binding ClearBoxesCommand}" />
-                    <Separator />
-                    <Button Content="전체/확대 (F)" Click="FocusCanvas_Click" Command="{Binding ToggleOverviewCommand}" ToolTip="프레임 전체 보기와 선택한 세포 확대를 오갑니다" />
-                    <Slider Width="60" Minimum="0.1" Maximum="16" Value="{Binding Zoom}" Focusable="False" VerticalAlignment="Center" ToolTip="캔버스 배율 (Ctrl+휠). 확대 중에 맞춘 배율은 다음 세포에도 유지됩니다." />
-                    <Separator />
-                    <Button Content="도움말 (F1)" Click="Help_Click" ToolTip="라벨링 단축키 안내" />
-                </ToolBar>
-            </ToolBarTray>
-            <StatusBar DockPanel.Dock="Bottom">
-                <TextBlock Text="{Binding ClassSummary}" />
-                <Separator />
-                <TextBlock Text="{Binding RoiText}" Foreground="#9CDCFE" />
-                <Separator />
-                <TextBlock Text="숫자키: 판정 후 다음 | Tab: 다음 박스 | F: 전체/확대 | F1: 단축키" Foreground="Gray" />
-            </StatusBar>
-            <!-- 캔버스(위, 주 작업 영역: 선택한 세포를 확대해 판정) + 갤러리(아래 띠: 진행 확인과 검수), 가운데 스플리터로 높이 조절 -->
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" MinHeight="120" />
-                    <RowDefinition Height="4" />
-                    <RowDefinition Height="240" MinHeight="90" />
-                </Grid.RowDefinitions>
-                <ctrl:AnnotationCanvas x:Name="Canvas" Grid.Row="0"
-                                       ImageSource="{Binding CurrentBitmap}"
-                                       Boxes="{Binding CurrentImage.Boxes}"
-                                       SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
-                                       CurrentClass="{Binding SelectedClass}"
-                                       ViewOffset="{Binding ViewOffset}"
-                                       Zoom="{Binding Zoom, Mode=TwoWay}" />
-                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#444" />
-                <!-- 갤러리: 통계 줄 + (통합 갤러리 | 클래스별 칸) -->
-                <DockPanel Grid.Row="2" Background="#141414">
-                    <Border DockPanel.Dock="Top" Background="#202020" Padding="6,3">
-                        <StackPanel>
-                            <StackPanel>
-                                <TextBlock Text="{Binding FrameStats}" Foreground="White" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding ProjectStats}" Foreground="#9CDCFE" FontSize="11" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <!-- 보기 옵션. 썸네일 조절은 포커스를 받지 않아 조절 뒤에도 갤러리에서 숫자키 판정이 이어진다 -->
-                            <WrapPanel Margin="0,4,0,1">
-                                <TextBlock Text="썸네일 크기" Foreground="Gainsboro" VerticalAlignment="Center" Margin="0,0,4,0" />
-                                <Slider Width="110" Minimum="48" Maximum="240" Value="{Binding ThumbnailSize}" SmallChange="8" LargeChange="24"
-                                        Focusable="False" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                <CheckBox Content="칸에 맞춤" IsChecked="{Binding FitThumbnails}" Focusable="False" Foreground="Gainsboro" Margin="0,0,16,0" VerticalAlignment="Center"
-                                          ToolTip="끄면 모든 썸네일을 같은 배율로 보여 주어 크기를 비교할 수 있습니다(칸보다 큰 박스만 '축소' 표시와 함께 줄여 보임). 켜면 박스마다 칸에 꽉 차게 확대합니다." />
-                                <CheckBox Content="추정과 다른 것만" IsChecked="{Binding ShowDisagreementsOnly}" Foreground="Gainsboro" Margin="0,0,10,0" VerticalAlignment="Center"
-                                          ToolTip="사람이 붙인 라벨이 규칙/모델의 숨은 추정과 다른 박스만 보여 줍니다. 잘못 누른 키를 찾는 검수용입니다." />
-                                <CheckBox Content="모델 제안 숨기기" IsChecked="{Binding HideModelSuggestions}" Foreground="Gainsboro" Margin="0,0,10,0" VerticalAlignment="Center"
-                                          ToolTip="자동 라벨(P)도 클래스를 숨기고 미확정으로 추가합니다. 모델이 아직 부정확할 때 판정이 끌려가지 않게 합니다." />
-                                <CheckBox Content="클래스별 보기" IsChecked="{Binding ShowByClass}" Foreground="Gainsboro" Margin="0,0,10,0" VerticalAlignment="Center"
-                                          ToolTip="클래스별 칸으로 나눠 보고 드래그로 옮깁니다(검수용). 끄면 키보드 판정용 통합 갤러리입니다." />
-                                <Button Content="?" Width="22" Click="Help_Click" ToolTip="단축키 도움말 (F1)" />
-                            </WrapPanel>
+        <!-- 가운데: 이미지(위, 주 작업 영역) + 세포별 빠른 판정(아래). 사이를 끌어 높이를 조절한다 -->
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" MinHeight="200" />
+                <RowDefinition Height="14" />
+                <RowDefinition Height="156" MinHeight="110" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="0">
+                <DockPanel>
+                    <!-- 도구 줄 -->
+                    <DockPanel DockPanel.Dock="Top" Margin="16,10" LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Click="FocusCanvas_Click" Command="{Binding DeleteSelectedBoxCommand}" ToolTip="선택한 박스 삭제 (Del)" AutomationProperties.Name="선택한 박스 삭제" />
+                            <Button Style="{StaticResource IconButton}" Content="&#xE8E6;" Command="{Binding RemovePredictedCommand}" ToolTip="파선(미확정) 박스만 모두 제거" AutomationProperties.Name="미확정 박스 제거" />
+                            <Button Style="{StaticResource IconButton}" Content="&#xE894;" Command="{Binding ClearBoxesCommand}" ToolTip="이 이미지의 박스 모두 지우기" AutomationProperties.Name="박스 모두 지우기" />
+                            <Slider Width="64" Minimum="0.1" Maximum="16" Value="{Binding Zoom}" Focusable="False" VerticalAlignment="Center" Margin="6,0,10,0" ToolTip="이미지 배율 (Ctrl+휠). 확대 중에 맞춘 배율은 다음 세포에도 유지됩니다." />
+                            <Button Content="되돌리기" Click="FocusCanvas_Click" Command="{Binding UndoCommand}" MinHeight="40" Margin="0,0,8,0" ToolTip="되돌리기 (Ctrl+Z)" />
+                            <Button Content="화면에 맞춤" Tag="F" Click="FocusCanvas_Click" Command="{Binding ToggleOverviewCommand}" MinHeight="40" Margin="0,0,8,0" ToolTip="이미지 전체 보기와 선택한 세포 확대를 오갑니다 (F)" />
+                            <Button Content="단축키" Click="Help_Click" MinHeight="40" ToolTip="단축키 도움말 (F1)" />
                         </StackPanel>
-                    </Border>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource Primary}" Content="후보 찾기" Tag="C" Click="FocusCanvas_Click" Command="{Binding ProposeCandidatesCommand}" Margin="0,0,8,0"
+                                    ToolTip="밝기 차이로 세포 후보를 찾아 박스를 제안합니다(흰 파선). 모델이 없어도 됩니다. 이미 판정한 세포는 건너뜁니다." />
+                            <Button Style="{StaticResource Outline}" Content="자동 라벨" Tag="P" Click="FocusCanvas_Click" Command="{Binding AutoLabelCommand}" Margin="0,0,8,0"
+                                    ToolTip="오른쪽 '자동 라벨'에서 고른 모델로 박스를 제안합니다" />
+                            <Button Content="예측 확정" Tag="Enter" Command="{Binding AcceptPredictedCommand}" MinHeight="40" ToolTip="모델이 클래스까지 제안한 박스를 모두 확정합니다" />
+                        </StackPanel>
+                    </DockPanel>
+                    <!-- 선택한 박스의 클래스 지정(= 숫자키). 강조된 것이 새로 그릴 박스의 클래스 -->
+                    <DockPanel DockPanel.Dock="Bottom" Margin="16,10">
+                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Sub}" FontFamily="{StaticResource MonoFont}" VerticalAlignment="Center"
+                                   Visibility="{Binding SelectedBox, Converter={StaticResource NullToVis}}" ToolTip="선택한 박스의 크기와 신뢰도">
+                            <Run Text="{Binding SelectedBox.Width, Mode=OneWay, StringFormat=F0}" /><Run Text=" × " /><Run Text="{Binding SelectedBox.Height, Mode=OneWay, StringFormat=F0}" /><Run Text=" px · " /><Run Text="{Binding SelectedBox.Confidence, Mode=OneWay, StringFormat=F2}" />
+                        </TextBlock>
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Sub}" Text="선택한 박스를" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <ItemsControl ItemsSource="{Binding Classes}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Margin="0,0,8,0" Foreground="{StaticResource Text}" FocusVisualStyle="{StaticResource Focus}" Click="FocusCanvas_Click"
+                                            Command="{Binding DataContext.SelectClassCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding Id}" ToolTip="{Binding Role, StringFormat='생존율 계산에서의 역할: {0} (None 은 세포 수에 들어가지 않습니다)'}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="B" Height="40" Background="{StaticResource Bg1}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="8" Padding="12,0">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource ClassSwatch}" />
+                                                        <TextBlock Text="{Binding Name}" Margin="8,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding KeyNumber}" FontFamily="{StaticResource MonoFont}" FontSize="13" Foreground="{StaticResource TextDim}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource Hover}" /></Trigger>
+                                                    <DataTrigger Value="True">
+                                                        <DataTrigger.Binding>
+                                                            <MultiBinding Converter="{StaticResource Same}">
+                                                                <Binding />
+                                                                <Binding Path="DataContext.SelectedClass" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                            </MultiBinding>
+                                                        </DataTrigger.Binding>
+                                                        <Setter TargetName="B" Property="Background" Value="{StaticResource Selected}" />
+                                                        <Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                    <ctrl:AnnotationCanvas x:Name="Canvas"
+                                           ImageSource="{Binding CurrentBitmap}"
+                                           Boxes="{Binding CurrentImage.Boxes}"
+                                           SelectedBox="{Binding SelectedBox, Mode=TwoWay}"
+                                           CurrentClass="{Binding SelectedClass}"
+                                           ViewOffset="{Binding ViewOffset}"
+                                           Zoom="{Binding Zoom, Mode=TwoWay}" />
+                </DockPanel>
+            </Border>
+
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ToolTip="끌어서 높이 조절" />
+
+            <!-- 세포별 빠른 판정: 통계 + 보기 옵션 + (통합 목록 | 클래스별 칸) -->
+            <Border Grid.Row="2" Style="{StaticResource Card}" Padding="16,10,16,12">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource CardTitle}" Text="세포별 빠른 판정" VerticalAlignment="Center" />
+                        <ToggleButton x:Name="ViewOptions" DockPanel.Dock="Right" Style="{StaticResource DropButton}" Height="30" FontSize="13" Content="보기 옵션" Margin="12,0,0,0" />
+                        <Popup IsOpen="{Binding IsChecked, ElementName=ViewOptions, Mode=TwoWay}" PlacementTarget="{Binding ElementName=ViewOptions}"
+                               Placement="Top" StaysOpen="False" AllowsTransparency="True">
+                            <Border Margin="0,0,8,4" Padding="14,12" Background="{StaticResource Bg1}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="10"
+                                    TextElement.Foreground="{StaticResource Text}">
+                                <StackPanel Width="230">
+                                    <!-- 썸네일 조절은 포커스를 받지 않아 조절 뒤에도 숫자키 판정이 이어진다 -->
+                                    <DockPanel Margin="0,0,0,8">
+                                        <TextBlock Style="{StaticResource FieldName}" Text="썸네일 크기" Margin="0,0,10,0" />
+                                        <Slider Minimum="48" Maximum="240" Value="{Binding ThumbnailSize}" SmallChange="8" LargeChange="24" Focusable="False" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <CheckBox Content="칸에 맞춤" IsChecked="{Binding FitThumbnails}" Focusable="False" Margin="0,5"
+                                              ToolTip="끄면 모든 썸네일을 같은 배율로 보여 주어 크기를 비교할 수 있습니다(칸보다 큰 박스만 '축소' 표시와 함께 줄여 보임). 켜면 박스마다 칸에 꽉 차게 확대합니다." />
+                                    <CheckBox Content="추정과 다른 것만" IsChecked="{Binding ShowDisagreementsOnly}" Margin="0,5"
+                                              ToolTip="사람이 붙인 라벨이 규칙/모델의 숨은 추정과 다른 박스만 보여 줍니다. 잘못 누른 키를 찾는 검수용입니다." />
+                                    <CheckBox Content="모델 제안 숨기기" IsChecked="{Binding HideModelSuggestions}" Margin="0,5"
+                                              ToolTip="자동 라벨(P)도 클래스를 숨기고 미확정으로 추가합니다. 모델이 아직 부정확할 때 판정이 끌려가지 않게 합니다." />
+                                    <CheckBox Content="클래스별 보기" IsChecked="{Binding ShowByClass}" Margin="0,5"
+                                              ToolTip="클래스별 칸으로 나눠 보고 드래그로 옮깁니다(검수용). 끄면 키보드 판정용 통합 목록입니다." />
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                        <TextBlock Style="{StaticResource Sub}" Text="{Binding FrameStats}" ToolTip="{Binding ProjectStats}" TextTrimming="CharacterEllipsis" TextAlignment="Right" VerticalAlignment="Center" Margin="16,0,0,0" />
+                    </DockPanel>
                     <Grid>
                         <ctrl:BoxGallery x:Name="Gallery"
                                          Visibility="{Binding ShowByClass, Converter={StaticResource BoolToVis}, ConverterParameter=invert}"
@@ -151,287 +232,245 @@
                                                 ActivateCommand="{Binding ActivateBoxCommand}" />
                     </Grid>
                 </DockPanel>
-            </Grid>
-        </DockPanel>
-        <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="#444" />
-
-        <!-- 우: 매번 쓰는 것(클래스, 선택 박스)은 항상 보이고, 설정은 접히는 묶음으로. 내보내기는 아래에 고정 -->
-        <DockPanel Grid.Column="4">
-            <DockPanel.Resources>
-                <Style x:Key="Section" TargetType="Expander">
-                    <Setter Property="Margin" Value="0,0,0,2" />
-                    <Setter Property="Padding" Value="4,4,0,8" />
-                    <Setter Property="BorderBrush" Value="#D0D0D0" />
-                    <Setter Property="BorderThickness" Value="0,1,0,0" />
-                </Style>
-                <Style x:Key="SectionTitle" TargetType="TextBlock">
-                    <Setter Property="FontWeight" Value="Bold" />
-                    <Setter Property="Margin" Value="0,4" />
-                </Style>
-                <!-- 접힌 상태에서도 현재 값을 알 수 있게 제목 옆에 붙이는 요약 -->
-                <Style x:Key="SectionSummary" TargetType="TextBlock">
-                    <Setter Property="Foreground" Value="Gray" />
-                    <Setter Property="FontSize" Value="11" />
-                    <Setter Property="Margin" Value="8,0,0,0" />
-                    <Setter Property="VerticalAlignment" Value="Center" />
-                </Style>
-                <Style x:Key="FieldLabel" TargetType="TextBlock">
-                    <Setter Property="Width" Value="90" />
-                    <Setter Property="VerticalAlignment" Value="Center" />
-                </Style>
-            </DockPanel.Resources>
-
-            <Border DockPanel.Dock="Bottom" BorderBrush="#D0D0D0" BorderThickness="0,1,0,0" Padding="6">
-                <Button Content="YOLO 데이터셋 내보내기" Command="{Binding ExportYoloCommand}" Padding="6"
-                        ToolTip="박스가 있거나 '완료' 표시된 이미지만 내보냅니다. 점선(미확정 예측)은 제외됩니다. 전처리가 켜져 있으면 ROI 크롭·배경 보정본이 저장됩니다." />
             </Border>
+        </Grid>
 
-            <StackPanel DockPanel.Dock="Top" Margin="6,6,6,8">
-                <TextBlock FontWeight="Bold" Margin="0,0,0,4">클래스</TextBlock>
-                <ItemsControl ItemsSource="{Binding Classes}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Margin="0,2" Padding="6,4" HorizontalContentAlignment="Left"
-                                    Command="{Binding DataContext.SelectClassCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding Id}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Rectangle Width="14" Height="14" Margin="0,0,6,0" Fill="{Binding ColorHex, Converter={StaticResource HexToBrush}}" />
-                                    <TextBlock Text="{Binding KeyNumber, StringFormat='{}{0}  '}" FontWeight="Bold" ToolTip="단축키" />
-                                    <TextBlock Text="{Binding Name}" />
-                                    <TextBlock Text="{Binding Role, StringFormat=' [{0}]'}" Foreground="Gray" ToolTip="생존율과 농도 계산에서의 역할. None 은 세포 수에 들어가지 않습니다." />
-                                </StackPanel>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock Margin="0,4,0,0">
-                    <Run Text="현재 클래스: " /><Run Text="{Binding SelectedClass.Name, Mode=OneWay}" FontWeight="Bold" />
-                </TextBlock>
-
-                <TextBlock FontWeight="Bold" Margin="0,10,0,2">선택 박스</TextBlock>
-                <!-- 선택 여부와 관계없이 높이를 유지해 아래 설정이 움직이지 않게 한다 -->
-                <Grid Height="50">
-                    <TextBlock Text="선택한 박스 없음" Foreground="Gray" Visibility="{Binding SelectedBox, Converter={StaticResource NullToVis}, ConverterParameter=invert}" />
-                    <TextBlock Visibility="{Binding SelectedBox, Converter={StaticResource NullToVis}}">
-                        <Run Text="클래스 " /><Run Text="{Binding SelectedBoxClassName, Mode=OneWay}" FontWeight="Bold" />
-                        <LineBreak /><Run Text="크기 " /><Run Text="{Binding SelectedBox.Width, Mode=OneWay, StringFormat=F0}" /><Run Text=" × " /><Run Text="{Binding SelectedBox.Height, Mode=OneWay, StringFormat=F0}" /><Run Text=" px" />
-                        <LineBreak /><Run Text="신뢰도 " /><Run Text="{Binding SelectedBox.Confidence, Mode=OneWay, StringFormat=F2}" />
-                    </TextBlock>
-                </Grid>
-            </StackPanel>
-
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="6,0,6,6">
-                    <Expander Style="{StaticResource Section}" IsExpanded="True">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource SectionTitle}" Text="후보 박스" />
-                                <TextBlock Style="{StaticResource SectionSummary}">
-                                    <Run Text="지름 " /><Run Text="{Binding Pre.CellDiameterPx, Mode=OneWay}" /><Run Text=" · 감도 " /><Run Text="{Binding Pre.CandidateSensitivity, Mode=OneWay, StringFormat=F1}" />
-                                </TextBlock>
-                            </StackPanel>
-                        </Expander.Header>
+        <!-- 오른쪽: 이 이미지의 라벨 수 + 후보 박스 설정과 접힌 항목 + 다음 단계 -->
+        <DockPanel Grid.Column="4">
+            <Button DockPanel.Dock="Bottom" Style="{StaticResource Primary}" Content="다음: 학습 →" FontSize="15" MinHeight="48" Margin="0,16,0,0" Command="{Binding GoToTrainingCommand}"
+                    ToolTip="학습 화면으로 넘어갑니다. 그 전에 오른쪽 위의 '데이터셋 내보내기'로 학습 데이터를 만드세요." />
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,-12,0" Padding="0,0,12,0">
+                <StackPanel>
+                    <Border Style="{StaticResource Card}" Padding="20,16">
                         <StackPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="세포 지름 px" />
-                                <TextBox Text="{Binding Pre.CellDiameterPx, UpdateSourceTrigger=LostFocus}" />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}">
-                                    <Run Text="감도 " /><Run Text="{Binding Pre.CandidateSensitivity, Mode=OneWay, StringFormat=F1}" />
-                                </TextBlock>
-                                <Slider Minimum="2" Maximum="10" Value="{Binding Pre.CandidateSensitivity}" TickFrequency="0.5" IsSnapToTickEnabled="True"
-                                        ToolTip="잡음 대비 몇 배를 넘어야 세포로 볼지. 낮을수록 많이(잡음 포함) 찾습니다." />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="최소 크기 px" ToolTip="박스 긴 변이 이보다 작은 후보는 제안하지 않습니다. 0 = 자동. 위 '선택 박스'의 크기 표시를 참고하세요." />
-                                <TextBox Text="{Binding Pre.CandidateMinSizePx, UpdateSourceTrigger=LostFocus}" />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="최대 크기 px" ToolTip="박스 긴 변이 이보다 큰 후보는 제안하지 않습니다. 0 = 자동." />
-                                <TextBox Text="{Binding Pre.CandidateMaxSizePx, UpdateSourceTrigger=LostFocus}" />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="박스 여백 px" ToolTip="세포 윤곽에서 사방으로 띄우는 거리. 0 = 딱 붙임, 음수 = 더 안쪽으로. 한 박스만 바꾸려면 캔버스에서 선택한 뒤 변이나 모서리를 끌어 주세요." />
-                                <TextBox Text="{Binding Pre.CandidatePaddingPx, UpdateSourceTrigger=LostFocus}" />
-                            </DockPanel>
-                            <Button Content="후보 박스 제안 (C)" Click="FocusCanvas_Click" Command="{Binding ProposeCandidatesCommand}" Padding="6" Margin="0,4,0,0"
-                                    ToolTip="후보는 미확정(흰 점선)으로 추가됩니다. 기존 점선 박스는 지우고 다시 만들며, 이미 판정한 세포는 건너뜁니다." />
-                            <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
-                                       Text="크기 0 = 자동. 값을 바꾼 뒤 다시 제안(C)하면 적용됩니다." />
-                        </StackPanel>
-                    </Expander>
-
-                    <Expander Style="{StaticResource Section}">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource SectionTitle}" Text="자동 라벨" />
-                                <TextBlock Style="{StaticResource SectionSummary}" Text="{Binding AutoModelName}" MaxWidth="130" TextTrimming="CharacterEllipsis" ToolTip="{Binding Auto.DetectorPath}" />
-                            </StackPanel>
-                        </Expander.Header>
-                        <StackPanel>
-                            <TextBlock Text="검출 모델 (ONNX)" ToolTip="추론 탭의 모델과 별개입니다. 프로젝트에 저장됩니다." />
-                            <DockPanel Margin="0,2">
-                                <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseAutoModelCommand}" Margin="4,0,0,0" Padding="8,0" ToolTip="모델 파일 선택" />
-                                <TextBox Text="{Binding Auto.DetectorPath, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding Auto.DetectorPath}" />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="신뢰도 임계값" ToolTip="모델이 이 값 이상 확신하는 박스만 제안합니다. 낮추면 더 많이(오검출 포함) 제안합니다." />
-                                <TextBox Text="{Binding Auto.ConfThreshold, UpdateSourceTrigger=LostFocus}" />
-                            </DockPanel>
-                            <Button Content="자동 라벨 (P)" Click="FocusCanvas_Click" Command="{Binding AutoLabelCommand}" Padding="6" Margin="0,4,0,0" />
-                        </StackPanel>
-                    </Expander>
-
-                    <Expander Style="{StaticResource Section}">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource SectionTitle}" Text="생/사 추정 규칙" />
-                                <TextBlock Style="{StaticResource SectionSummary}" Text="{Binding Pre.DeadRule}" />
-                            </StackPanel>
-                        </Expander.Header>
-                        <StackPanel>
-                            <ComboBox ItemsSource="{Binding DeadRules}" SelectedItem="{Binding Pre.DeadRule}" Margin="0,0,0,2"
-                                      ToolTip="BrightCore: 위상차 영상(중심에 밝은 점이 있으면 live). BlueRatio: 명시야 트리판블루(파랗게 찬 세포가 dead). RingRecovery: 색 없이 밝기만." />
-                            <!-- 선택한 규칙이 쓰는 값만 활성화 -->
-                            <StackPanel>
-                                <StackPanel.Style>
-                                    <Style TargetType="StackPanel">
-                                        <Setter Property="IsEnabled" Value="False" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Pre.DeadRule}" Value="BrightCore"><Setter Property="IsEnabled" Value="True" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </StackPanel.Style>
-                                <DockPanel Margin="0,2">
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="밝은 중심" ToolTip="BrightCore 규칙: 중심이 배경보다 이 비율 이상 밝으면 live (0.06 = 6%). 낮추면 live 가 늘어납니다." />
-                                    <TextBox Text="{Binding Pre.BrightCoreMin, UpdateSourceTrigger=LostFocus}" />
-                                </DockPanel>
-                            </StackPanel>
-                            <StackPanel>
-                                <StackPanel.Style>
-                                    <Style TargetType="StackPanel">
-                                        <Setter Property="IsEnabled" Value="False" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Pre.DeadRule}" Value="BlueRatio"><Setter Property="IsEnabled" Value="True" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </StackPanel.Style>
-                                <DockPanel Margin="0,2">
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="파랑 비율 Δ" ToolTip="BlueRatio 규칙: 중심 B/(R+G) 이 배경보다 이 값 이상 높아야 dead." />
-                                    <TextBox Text="{Binding Pre.DeadBlueRatioDelta, UpdateSourceTrigger=LostFocus}" />
-                                </DockPanel>
-                                <DockPanel Margin="0,2">
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="R 감소율" ToolTip="BlueRatio 규칙: 중심 R 채널이 배경보다 이 비율 이상 어두워야 dead (0.10 = 10%)." />
-                                    <TextBox Text="{Binding Pre.DeadRedDrop, UpdateSourceTrigger=LostFocus}" />
-                                </DockPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </Expander>
-
-                    <Expander Style="{StaticResource Section}">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource SectionTitle}" Text="전처리" />
-                                <TextBlock>
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource SectionSummary}">
-                                            <Setter Property="Text" Value="{Binding Pre.Background}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Pre.Enabled}" Value="False"><Setter Property="Text" Value="꺼짐" /></DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </StackPanel>
-                        </Expander.Header>
-                        <StackPanel>
-                            <CheckBox Content="전처리 적용" IsChecked="{Binding Pre.Enabled}" Margin="0,2"
-                                      ToolTip="라벨링 표시, 내보내기, 추론에 모두 적용됩니다. 끄면 세 곳 모두 원본을 씁니다." />
-                            <StackPanel IsEnabled="{Binding Pre.Enabled}">
-                                <CheckBox Content="채널 ROI 자동 검출" IsChecked="{Binding Pre.AutoRoi}" Margin="0,2"
-                                          ToolTip="어두운 채널 벽 두 줄을 찾아 그 안쪽만 사용합니다." />
-                                <DockPanel Margin="0,2">
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="벽 여백 px" />
-                                    <TextBox Text="{Binding Pre.RoiMarginPx, UpdateSourceTrigger=LostFocus}" />
-                                </DockPanel>
-                                <UniformGrid Columns="2" Margin="0,2">
-                                    <Button Content="ROI 재검출" Command="{Binding RedetectRoiCommand}" Margin="0,0,2,0" />
-                                    <Button Content="ROI 전체로" Command="{Binding ResetRoiCommand}" Margin="2,0,0,0" ToolTip="벽 검출이 틀렸을 때 이 이미지는 전체 영역을 씁니다." />
-                                </UniformGrid>
-                                <DockPanel Margin="0,6,0,2">
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="배경 보정" />
-                                    <ComboBox ItemsSource="{Binding BackgroundModes}" SelectedItem="{Binding Pre.Background}"
-                                              ToolTip="FlatField: 이미지 한 장에서 추정. SampleMedian: 같은 샘플 프레임들의 중앙값(정지 프레임 촬영에 권장)." />
-                                </DockPanel>
-                                <DockPanel Margin="0,2">
-                                    <DockPanel.Style>
-                                        <Style TargetType="DockPanel">
-                                            <Setter Property="IsEnabled" Value="False" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Pre.Background}" Value="SampleMedian"><Setter Property="IsEnabled" Value="True" /></DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </DockPanel.Style>
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="중앙값 프레임" ToolTip="SampleMedian 에서 배경 계산에 쓰는 최대 프레임 수." />
-                                    <TextBox Text="{Binding Pre.MedianFrames, UpdateSourceTrigger=LostFocus}" />
-                                </DockPanel>
-                                <DockPanel Margin="0,2">
-                                    <TextBlock Style="{StaticResource FieldLabel}">
-                                        <Run Text="대비 ×" /><Run Text="{Binding Pre.ContrastGain, Mode=OneWay, StringFormat=F1}" />
-                                    </TextBlock>
-                                    <Slider Minimum="1" Maximum="5" Value="{Binding Pre.ContrastGain}" TickFrequency="0.5" IsSnapToTickEnabled="True"
-                                            ToolTip="표시 전용. 학습/추론 이미지에는 적용되지 않습니다." />
-                                </DockPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </Expander>
-
-                    <Expander Style="{StaticResource Section}">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource SectionTitle}" Text="내보내기 타일" />
-                                <TextBlock Style="{StaticResource SectionSummary}" Text="{Binding Pre.TileSizePx, StringFormat='{}{0} px'}" />
-                            </StackPanel>
-                        </Expander.Header>
-                        <StackPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="타일 px" ToolTip="0 이면 타일링 없음. 세포가 작으므로 프레임을 축소하지 말고 원본 해상도 타일로 학습하세요." />
-                                <TextBox Text="{Binding Pre.TileSizePx, UpdateSourceTrigger=LostFocus}" />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="겹침" ToolTip="타일끼리 겹치는 비율 (0.2 = 20%)." />
-                                <TextBox Text="{Binding Pre.TileOverlap, UpdateSourceTrigger=LostFocus}" />
-                            </DockPanel>
-                        </StackPanel>
-                    </Expander>
-
-                    <Expander Style="{StaticResource Section}">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Style="{StaticResource SectionTitle}" Text="이미지 속성" />
-                                <TextBlock Style="{StaticResource SectionSummary}" Text="{Binding CurrentImage.SampleId}" />
-                            </StackPanel>
-                        </Expander.Header>
-                        <StackPanel>
-                            <TextBlock Text="{Binding CurrentImage.FileName}" TextWrapping="Wrap" Foreground="Gray" FontSize="11" />
-                            <TextBlock Margin="0,2,0,4">
-                                <Run Text="{Binding CurrentImage.Width, Mode=OneWay}" /><Run Text=" × " /><Run Text="{Binding CurrentImage.Height, Mode=OneWay}" /><Run Text=" px" />
+                            <TextBlock Style="{StaticResource CardTitle}" Margin="0,0,0,10">
+                                <Run Text="이 이미지의 라벨 " /><Run Text="{Binding CurrentImage.Boxes.Count, Mode=OneWay, FallbackValue=0}" /><Run Text="개" />
                             </TextBlock>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="샘플 ID" ToolTip="train/val 분할 단위. 같은 샘플의 프레임은 한쪽에만 들어갑니다." />
-                                <TextBox Text="{Binding CurrentImage.SampleId, UpdateSourceTrigger=PropertyChanged}" />
+                            <ItemsControl ItemsSource="{Binding GalleryBins}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontFamily="{StaticResource MonoFont}" />
+                                            <ContentPresenter Content="{Binding Class}" ContentTemplate="{StaticResource ClassSwatch}" />
+                                            <TextBlock Text="{Binding Class.Name}" Margin="10,0,0,0" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Style="{StaticResource Sub}" FontSize="12" Text="{Binding RoiText}" TextWrapping="Wrap" ToolTip="이 이미지에 적용된 영역과 배경 보정" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Padding="20,16,20,4" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource CardTitle}" Text="후보 박스" Margin="0,0,0,10" />
+                            <DockPanel Margin="0,0,0,10" LastChildFill="False">
+                                <TextBox DockPanel.Dock="Right" Style="{StaticResource Num}" Text="{Binding Pre.CellDiameterPx, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="세포 지름" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="세포 지름" ToolTip="세포 한 개의 대략적인 지름(px)" />
                             </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="분할" />
-                                <ComboBox SelectedValue="{Binding CurrentImage.Split}" SelectedValuePath="Tag">
-                                    <ComboBoxItem Tag="">자동</ComboBoxItem>
-                                    <ComboBoxItem Tag="train">train</ComboBoxItem>
-                                    <ComboBoxItem Tag="val">val</ComboBoxItem>
-                                </ComboBox>
+                            <DockPanel Margin="0,0,0,10" LastChildFill="False">
+                                <TextBox DockPanel.Dock="Right" Style="{StaticResource Num}" Text="{Binding Pre.CandidateSensitivity, UpdateSourceTrigger=LostFocus, StringFormat=F1}" AutomationProperties.Name="감도" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="감도" ToolTip="잡음 대비 몇 배를 넘어야 세포로 볼지(2~10). 낮을수록 많이(잡음 포함) 찾습니다." />
+                            </DockPanel>
+                            <DockPanel Margin="0,0,0,12" LastChildFill="False">
+                                <TextBox DockPanel.Dock="Right" Style="{StaticResource Num}" Text="{Binding Pre.CandidatePaddingPx, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="박스 여백" />
+                                <TextBlock Style="{StaticResource FieldName}" Text="박스 여백" ToolTip="세포 윤곽에서 사방으로 띄우는 거리(px). 0 = 딱 붙임, 음수 = 더 안쪽으로. 한 박스만 바꾸려면 이미지에서 선택한 뒤 변이나 모서리를 끌어 주세요." />
+                            </DockPanel>
+
+                            <Expander Style="{StaticResource Section}">
+                                <Expander.Header>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource SectionTitle}" Text="크기 제한" />
+                                        <TextBlock Style="{StaticResource SectionSummary}">
+                                            <Run Text="{Binding Pre.CandidateMinSizePx, Mode=OneWay}" /><Run Text=" ~ " /><Run Text="{Binding Pre.CandidateMaxSizePx, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Expander.Header>
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                                        <TextBox DockPanel.Dock="Right" Style="{StaticResource Num}" Text="{Binding Pre.CandidateMinSizePx, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="최소 크기" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="최소 크기 px" ToolTip="박스 긴 변이 이보다 작은 후보는 제안하지 않습니다. 0 = 자동. 이미지 아래에 나오는 선택한 박스의 크기를 참고하세요." />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                                        <TextBox DockPanel.Dock="Right" Style="{StaticResource Num}" Text="{Binding Pre.CandidateMaxSizePx, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="최대 크기" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="최대 크기 px" ToolTip="박스 긴 변이 이보다 큰 후보는 제안하지 않습니다. 0 = 자동." />
+                                    </DockPanel>
+                                    <TextBlock Style="{StaticResource Sub}" FontSize="12" TextWrapping="Wrap" Text="0 = 자동. 값을 바꾼 뒤 후보 찾기(C)를 다시 누르면 적용됩니다." />
+                                </StackPanel>
+                            </Expander>
+
+                <Expander Style="{StaticResource Section}">
+                    <Expander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="자동 라벨" />
+                            <TextBlock Style="{StaticResource SectionSummary}" Text="{Binding AutoModelName}" MaxWidth="130" TextTrimming="CharacterEllipsis" ToolTip="{Binding Auto.DetectorPath}" />
+                        </StackPanel>
+                    </Expander.Header>
+                    <StackPanel>
+                        <TextBlock Text="검출 모델 (ONNX)" ToolTip="추론 탭의 모델과 별개입니다. 프로젝트에 저장됩니다." />
+                        <DockPanel Margin="0,3">
+                            <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseAutoModelCommand}" Margin="4,0,0,0" Padding="8,0" ToolTip="모델 파일 선택" />
+                            <TextBox Text="{Binding Auto.DetectorPath, UpdateSourceTrigger=LostFocus}" ToolTip="{Binding Auto.DetectorPath}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,3">
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="신뢰도 임계값" ToolTip="모델이 이 값 이상 확신하는 박스만 제안합니다. 낮추면 더 많이(오검출 포함) 제안합니다." />
+                            <TextBox Text="{Binding Auto.ConfThreshold, UpdateSourceTrigger=LostFocus}" />
+                        </DockPanel>
+                        <Button Style="{StaticResource Outline}" Content="자동 라벨" Tag="P" Click="FocusCanvas_Click" Command="{Binding AutoLabelCommand}" Margin="0,6,0,0" />
+                    </StackPanel>
+                </Expander>
+
+                <Expander Style="{StaticResource Section}">
+                    <Expander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="생/사 추정 규칙" />
+                            <TextBlock Style="{StaticResource SectionSummary}" Text="{Binding Pre.DeadRule}" />
+                        </StackPanel>
+                    </Expander.Header>
+                    <StackPanel>
+                        <ComboBox ItemsSource="{Binding DeadRules}" SelectedItem="{Binding Pre.DeadRule}" Margin="0,0,0,2"
+                                  ToolTip="BrightCore: 위상차 영상(중심에 밝은 점이 있으면 live). BlueRatio: 명시야 트리판블루(파랗게 찬 세포가 dead). RingRecovery: 색 없이 밝기만." />
+                        <!-- 선택한 규칙이 쓰는 값만 활성화 -->
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="IsEnabled" Value="False" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Pre.DeadRule}" Value="BrightCore"><Setter Property="IsEnabled" Value="True" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <DockPanel Margin="0,3">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="밝은 중심" ToolTip="BrightCore 규칙: 중심이 배경보다 이 비율 이상 밝으면 live (0.06 = 6%). 낮추면 live 가 늘어납니다." />
+                                <TextBox Text="{Binding Pre.BrightCoreMin, UpdateSourceTrigger=LostFocus}" />
                             </DockPanel>
                         </StackPanel>
-                    </Expander>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="IsEnabled" Value="False" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Pre.DeadRule}" Value="BlueRatio"><Setter Property="IsEnabled" Value="True" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <DockPanel Margin="0,3">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="파랑 비율 Δ" ToolTip="BlueRatio 규칙: 중심 B/(R+G) 이 배경보다 이 값 이상 높아야 dead." />
+                                <TextBox Text="{Binding Pre.DeadBlueRatioDelta, UpdateSourceTrigger=LostFocus}" />
+                            </DockPanel>
+                            <DockPanel Margin="0,3">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="R 감소율" ToolTip="BlueRatio 규칙: 중심 R 채널이 배경보다 이 비율 이상 어두워야 dead (0.10 = 10%)." />
+                                <TextBox Text="{Binding Pre.DeadRedDrop, UpdateSourceTrigger=LostFocus}" />
+                            </DockPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Expander>
+
+                <Expander Style="{StaticResource Section}">
+                    <Expander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="전처리" />
+                            <TextBlock>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SectionSummary}">
+                                        <Setter Property="Text" Value="{Binding Pre.Background}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Pre.Enabled}" Value="False"><Setter Property="Text" Value="꺼짐" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Expander.Header>
+                    <StackPanel>
+                        <CheckBox Content="전처리 적용" IsChecked="{Binding Pre.Enabled}" Margin="0,2"
+                                  ToolTip="라벨링 표시, 내보내기, 추론에 모두 적용됩니다. 끄면 세 곳 모두 원본을 씁니다." />
+                        <StackPanel IsEnabled="{Binding Pre.Enabled}">
+                            <CheckBox Content="채널 ROI 자동 검출" IsChecked="{Binding Pre.AutoRoi}" Margin="0,2"
+                                      ToolTip="어두운 채널 벽 두 줄을 찾아 그 안쪽만 사용합니다." />
+                            <DockPanel Margin="0,3">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="벽 여백 px" />
+                                <TextBox Text="{Binding Pre.RoiMarginPx, UpdateSourceTrigger=LostFocus}" />
+                            </DockPanel>
+                            <UniformGrid Columns="2" Margin="0,2">
+                                <Button Content="ROI 재검출" Command="{Binding RedetectRoiCommand}" Margin="0,0,2,0" />
+                                <Button Content="ROI 전체로" Command="{Binding ResetRoiCommand}" Margin="2,0,0,0" ToolTip="벽 검출이 틀렸을 때 이 이미지는 전체 영역을 씁니다." />
+                            </UniformGrid>
+                            <DockPanel Margin="0,6,0,2">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="배경 보정" />
+                                <ComboBox ItemsSource="{Binding BackgroundModes}" SelectedItem="{Binding Pre.Background}"
+                                          ToolTip="FlatField: 이미지 한 장에서 추정. SampleMedian: 같은 샘플 프레임들의 중앙값(정지 프레임 촬영에 권장)." />
+                            </DockPanel>
+                            <DockPanel Margin="0,3">
+                                <DockPanel.Style>
+                                    <Style TargetType="DockPanel">
+                                        <Setter Property="IsEnabled" Value="False" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Pre.Background}" Value="SampleMedian"><Setter Property="IsEnabled" Value="True" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DockPanel.Style>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="중앙값 프레임" ToolTip="SampleMedian 에서 배경 계산에 쓰는 최대 프레임 수." />
+                                <TextBox Text="{Binding Pre.MedianFrames, UpdateSourceTrigger=LostFocus}" />
+                            </DockPanel>
+                            <DockPanel Margin="0,3">
+                                <TextBlock Style="{StaticResource FieldLabel}">
+                                    <Run Text="대비 ×" /><Run Text="{Binding Pre.ContrastGain, Mode=OneWay, StringFormat=F1}" />
+                                </TextBlock>
+                                <Slider Minimum="1" Maximum="5" Value="{Binding Pre.ContrastGain}" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                                        ToolTip="표시 전용. 학습/추론 이미지에는 적용되지 않습니다." />
+                            </DockPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Expander>
+
+                <Expander Style="{StaticResource Section}">
+                    <Expander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="내보내기 타일" />
+                            <TextBlock Style="{StaticResource SectionSummary}" Text="{Binding Pre.TileSizePx, StringFormat='{}{0} px'}" />
+                        </StackPanel>
+                    </Expander.Header>
+                    <StackPanel>
+                        <DockPanel Margin="0,3">
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="타일 px" ToolTip="0 이면 타일링 없음. 세포가 작으므로 프레임을 축소하지 말고 원본 해상도 타일로 학습하세요." />
+                            <TextBox Text="{Binding Pre.TileSizePx, UpdateSourceTrigger=LostFocus}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,3">
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="겹침" ToolTip="타일끼리 겹치는 비율 (0.2 = 20%)." />
+                            <TextBox Text="{Binding Pre.TileOverlap, UpdateSourceTrigger=LostFocus}" />
+                        </DockPanel>
+                    </StackPanel>
+                </Expander>
+
+                <Expander Style="{StaticResource Section}">
+                    <Expander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource SectionTitle}" Text="이미지 속성" />
+                            <TextBlock Style="{StaticResource SectionSummary}" Text="{Binding CurrentImage.SampleId}" />
+                        </StackPanel>
+                    </Expander.Header>
+                    <StackPanel>
+                        <TextBlock Text="{Binding CurrentImage.FileName}" TextWrapping="Wrap" Foreground="{StaticResource TextDim}" FontSize="12" />
+                        <TextBlock Margin="0,2,0,4">
+                            <Run Text="{Binding CurrentImage.Width, Mode=OneWay}" /><Run Text=" × " /><Run Text="{Binding CurrentImage.Height, Mode=OneWay}" /><Run Text=" px" />
+                        </TextBlock>
+                        <DockPanel Margin="0,3">
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="샘플 ID" ToolTip="train/val 분할 단위. 같은 샘플의 프레임은 한쪽에만 들어갑니다." />
+                            <TextBox Text="{Binding CurrentImage.SampleId, UpdateSourceTrigger=PropertyChanged}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,3">
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="분할" />
+                            <ComboBox SelectedValue="{Binding CurrentImage.Split}" SelectedValuePath="Tag">
+                                <ComboBoxItem Tag="">자동</ComboBoxItem>
+                                <ComboBoxItem Tag="train">train</ComboBoxItem>
+                                <ComboBoxItem Tag="val">val</ComboBoxItem>
+                            </ComboBox>
+                        </DockPanel>
+                    </StackPanel>
+                </Expander>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </DockPanel>
