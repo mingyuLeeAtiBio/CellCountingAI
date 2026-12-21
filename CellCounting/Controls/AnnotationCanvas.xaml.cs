@@ -15,6 +15,7 @@ namespace CellCounting.Controls;
 ///  - 클릭: 박스 선택 (가장 작은 박스 우선)
 ///  - Delete: 선택 박스 삭제
 ///  - Ctrl+휠: 확대/축소
+///  - 가운데 버튼 끌기: 화면 이동. 읽기 전용(측정 화면)이면 왼쪽 버튼 끌기도 이동
 /// 모든 좌표는 이미지 픽셀 단위다(LayoutTransform 이 화면 배율을 처리).
 /// </summary>
 public partial class AnnotationCanvas : UserControl
@@ -77,10 +78,68 @@ public partial class AnnotationCanvas : UserControl
     private bool _dragging;
     private const double MinBoxPx = 3;
 
+    // ---------- 끌어서 이동(팬) ----------
+    // 가운데 버튼 끌기: 언제나 이동. 왼쪽 버튼 끌기: 읽기 전용(측정 화면)일 때만 이동하고, 조금만 움직였으면 클릭(세포 선택)으로 본다.
+    private bool _panPending;   // 왼쪽 버튼을 눌렀지만 아직 클릭인지 이동인지 모름
+    private bool _panning;
+    private Point _panStart;    // Scroller 기준 화면 좌표(내용이 움직여도 흔들리지 않는다)
+    private double _panFromH, _panFromV;
+    /// <summary>왼쪽 버튼이 이 거리(화면 px)보다 많이 움직이면 클릭이 아니라 이동으로 본다.</summary>
+    private const double PanThresholdPx = 5;
+
     public AnnotationCanvas()
     {
         InitializeComponent();
         PreviewKeyDown += OnPreviewKeyDown;
+        Scroller.PreviewMouseDown += Scroller_PreviewMouseDown;
+        Scroller.PreviewMouseUp += Scroller_PreviewMouseUp;
+        PreviewMouseMove += OnPreviewMouseMovePan;
+        LostMouseCapture += (_, _) => { if (Mouse.Captured is null) EndPan(); };
+    }
+
+    private void BeginPan(Point screen, bool pending)
+    {
+        _panStart = screen; _panFromH = Scroller.HorizontalOffset; _panFromV = Scroller.VerticalOffset;
+        _panPending = pending; _panning = !pending;
+        if (_panning) Cursor = Cursors.SizeAll;
+    }
+
+    private void EndPan()
+    {
+        if (!_panning && !_panPending) return;
+        _panning = _panPending = false;
+        Cursor = null;
+    }
+
+    private void Scroller_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || _dragging || ImageSource is null) return;
+        Focus();
+        BeginPan(e.GetPosition(Scroller), pending: false);
+        Scroller.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void Scroller_PreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || !_panning) return;
+        EndPan();
+        Scroller.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    private void OnPreviewMouseMovePan(object sender, MouseEventArgs e)
+    {
+        if (!_panPending && !_panning) return;
+        var d = e.GetPosition(Scroller) - _panStart;
+        if (_panPending)
+        {
+            if (d.Length < PanThresholdPx) return;
+            _panPending = false; _panning = true; Cursor = Cursors.SizeAll;
+        }
+        Scroller.ScrollToHorizontalOffset(_panFromH - d.X);
+        Scroller.ScrollToVerticalOffset(_panFromV - d.Y);
+        e.Handled = true;
     }
 
     private static void OnImageChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -230,8 +289,9 @@ public partial class AnnotationCanvas : UserControl
     private void Overlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         Focus();
-        if (ImageSource is null) return;
+        if (ImageSource is null || _panning) return;
         Overlay.CaptureMouse();
+        if (IsReadOnly) BeginPan(e.GetPosition(Scroller), pending: true);
         PointerDown(e.GetPosition(Overlay));
     }
 
@@ -280,6 +340,15 @@ public partial class AnnotationCanvas : UserControl
     private void Overlay_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!_dragging) return;
+        if (_panning)
+        {
+            // 끌어서 이동한 것이므로 선택은 바꾸지 않는다
+            _dragging = false;
+            EndPan();
+            Overlay.ReleaseMouseCapture();
+            return;
+        }
+        EndPan();
         PointerUp(e.GetPosition(Overlay));
         Overlay.ReleaseMouseCapture();
     }
