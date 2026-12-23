@@ -31,9 +31,9 @@ public static class Preprocessor
     /// </summary>
     public static ChannelDetection DetectChannel(RgbBuffer img, int margin)
     {
-        var lum = Luminance(img);
-        var byRow = DetectWalls(RowProfile(lum, img.Width, img.Height), img.Height);
-        var byCol = DetectWalls(ColProfile(lum, img.Width, img.Height), img.Width);
+        var (rows, cols) = Profiles(img);
+        var byRow = DetectWalls(rows, img.Height);
+        var byCol = DetectWalls(cols, img.Width);
 
         PixelRect roi; int span; bool horizontal;
         if (byRow.found && (!byCol.found || byRow.contrast >= byCol.contrast))
@@ -175,6 +175,40 @@ public static class Preprocessor
         for (var c = 0; c < 3; c++) mean[c] = (float)(sum[c] / Math.Max(1, cnt));
 
         var dst = new byte[w * h * 3];
+        // 큰 이미지에서 배경이 이미지를 온전히 덮으면(보통의 경우) 나눗셈을 표로 바꾼다.
+        // 표의 각 칸은 아래 일반 경로와 같은 식으로 채우므로 결과가 비트 단위로 같다.
+        var bgCovers = bgOffsetX >= 0 && bgOffsetY >= 0 && bgOffsetX + w <= bg.Width && bgOffsetY + h <= bg.Height;
+        if (bgCovers && (long)w * h >= 1 << 18)
+        {
+            var lut = new byte[3][];
+            for (var c = 0; c < 3; c++)
+            {
+                var t = new byte[65536];
+                for (var bv = 0; bv < 256; bv++)
+                {
+                    var b = Math.Max(1f, (byte)bv);
+                    for (var iv = 0; iv < 256; iv++)
+                    {
+                        var v = (byte)iv * mean[c] / b;
+                        t[(bv << 8) | iv] = (byte)Math.Clamp(v + 0.5f, 0, 255);
+                    }
+                }
+                lut[c] = t;
+            }
+            byte[] l0 = lut[0], l1 = lut[1], l2 = lut[2];
+            var src = img.Data; var bgd = bg.Data; var bgw = bg.Width;
+            Parallel.For(0, h, y =>
+            {
+                var oi = y * w * 3; var ob = ((y + bgOffsetY) * bgw + bgOffsetX) * 3; var end = oi + w * 3;
+                for (; oi < end; oi += 3, ob += 3)
+                {
+                    dst[oi] = l0[(bgd[ob] << 8) | src[oi]];
+                    dst[oi + 1] = l1[(bgd[ob + 1] << 8) | src[oi + 1]];
+                    dst[oi + 2] = l2[(bgd[ob + 2] << 8) | src[oi + 2]];
+                }
+            });
+            return new RgbBuffer { Data = dst, Width = w, Height = h };
+        }
         Parallel.For(0, h, y =>
         {
             var by = Math.Clamp(y + bgOffsetY, 0, bg.Height - 1);
@@ -665,19 +699,33 @@ public static class Preprocessor
         return l;
     }
 
-    private static float[] RowProfile(float[] lum, int w, int h)
+    /// <summary>
+    /// 행·열 평균 밝기를 이미지에서 바로 구한다. 전체 밝기 배열을 따로 만들지 않는다.
+    /// 더하는 순서가 Luminance → RowProfile/ColProfile 과 같아서 결과도 비트 단위로 같다
+    /// (행은 x 순서, 열은 y 순서. 열은 서로 독립인 열 묶음 단위로만 병렬화한다).
+    /// </summary>
+    private static (float[] rows, float[] cols) Profiles(RgbBuffer img)
     {
-        var p = new float[h];
-        Parallel.For(0, h, y => { float s = 0; var o = y * w; for (var x = 0; x < w; x++) s += lum[o + x]; p[y] = s / w; });
-        return p;
-    }
-
-    private static float[] ColProfile(float[] lum, int w, int h)
-    {
-        var p = new float[w];
-        for (var y = 0; y < h; y++) { var o = y * w; for (var x = 0; x < w; x++) p[x] += lum[o + x]; }
-        for (var x = 0; x < w; x++) p[x] /= h;
-        return p;
+        var w = img.Width; var h = img.Height; var d = img.Data;
+        var rows = new float[h]; var cols = new float[w];
+        Parallel.For(0, h, y =>
+        {
+            float s = 0; var o = y * w * 3; var end = o + w * 3;
+            for (; o < end; o += 3) s += 0.114f * d[o] + 0.587f * d[o + 1] + 0.299f * d[o + 2];
+            rows[y] = s / w;
+        });
+        const int strip = 128;
+        Parallel.For(0, (w + strip - 1) / strip, k =>
+        {
+            var x0 = k * strip; var x1 = Math.Min(w, x0 + strip);
+            for (var y = 0; y < h; y++)
+            {
+                var o = (y * w + x0) * 3;
+                for (var x = x0; x < x1; x++, o += 3) cols[x] += 0.114f * d[o] + 0.587f * d[o + 1] + 0.299f * d[o + 2];
+            }
+            for (var x = x0; x < x1; x++) cols[x] /= h;
+        });
+        return (rows, cols);
     }
 
     private static float[] Smooth1D(float[] a, int r)
@@ -804,17 +852,24 @@ public static class Preprocessor
     private static RgbBuffer UpscaleBilinear(float[] small, int sw, int sh, int w, int h, int block)
     {
         var dst = new byte[w * h * 3];
+        // x 방향 보간 위치는 모든 행에서 같으므로 한 번만 구한다(계산식은 그대로라 결과가 같다).
+        var xi0 = new int[w]; var xi1 = new int[w]; var xw = new float[w];
+        for (var x = 0; x < w; x++)
+        {
+            var (x0, x1, wx) = Lerp((x + 0.5f) / block - 0.5f, sw);
+            xi0[x] = x0 * 3; xi1[x] = x1 * 3; xw[x] = wx;
+        }
         Parallel.For(0, h, y =>
         {
             var (y0, y1, wy) = Lerp((y + 0.5f) / block - 0.5f, sh);
-            for (var x = 0; x < w; x++)
+            var r0 = y0 * sw * 3; var r1 = y1 * sw * 3; var o = y * w * 3;
+            for (var x = 0; x < w; x++, o += 3)
             {
-                var (x0, x1, wx) = Lerp((x + 0.5f) / block - 0.5f, sw);
-                var o = (y * w + x) * 3;
+                var wx = xw[x]; var a0 = r0 + xi0[x]; var a1 = r0 + xi1[x]; var b0 = r1 + xi0[x]; var b1 = r1 + xi1[x];
                 for (var c = 0; c < 3; c++)
                 {
-                    var p00 = small[(y0 * sw + x0) * 3 + c]; var p01 = small[(y0 * sw + x1) * 3 + c];
-                    var p10 = small[(y1 * sw + x0) * 3 + c]; var p11 = small[(y1 * sw + x1) * 3 + c];
+                    var p00 = small[a0 + c]; var p01 = small[a1 + c];
+                    var p10 = small[b0 + c]; var p11 = small[b1 + c];
                     var v = (p00 * (1 - wx) + p01 * wx) * (1 - wy) + (p10 * (1 - wx) + p11 * wx) * wy;
                     dst[o + c] = (byte)Math.Clamp(v + 0.5f, 0, 255);
                 }

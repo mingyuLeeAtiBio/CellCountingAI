@@ -60,7 +60,9 @@ public static class ImageUtils
         Span<float> dst, int tensorW, int tensorH, int dstX, int dstY, int dstW, int dstH, float padValue = 114f / 255f)
     {
         var plane = tensorW * tensorH;
-        dst[..(plane * 3)].Fill(padValue);
+        var covers = dstX <= 0 && dstY <= 0 && dstX + dstW >= tensorW && dstY + dstH >= tensorH;
+        if (!covers) dst[..(plane * 3)].Fill(padValue);   // 영역이 텐서를 다 덮으면 패딩이 남지 않는다
+        if (sw == dstW && sh == dstH) { CopyRegionToTensor(src, sx, sy, dst, tensorW, tensorH, dstX, dstY, dstW, dstH); return; }
         var scaleX = (double)sw / dstW; var scaleY = (double)sh / dstH;
         for (var y = 0; y < dstH; y++)
         {
@@ -85,6 +87,46 @@ public static class ImageUtils
                     float p10 = src.Data[(y1 * src.Width + x0) * 3 + sc], p11 = src.Data[(y1 * src.Width + x1) * 3 + sc];
                     var v = (p00 * (1 - wx) + p01 * wx) * (1 - wy) + (p10 * (1 - wx) + p11 * wx) * wy;
                     dst[c * plane + o] = v / 255f;
+                }
+            }
+        }
+    }
+
+    private static readonly float[] ByteToUnit = Enumerable.Range(0, 256).Select(i => i / 255f).ToArray();
+
+    /// <summary>
+    /// 크기 변환이 없을 때(타일이 이미 모델 입력 크기)의 빠른 경로. 보간 가중치가 전부 0 이라
+    /// 일반 경로와 비트 단위로 같은 값이 나온다. 픽셀마다 보간식을 계산하지 않고 그대로 옮긴다.
+    /// </summary>
+    private static void CopyRegionToTensor(RgbBuffer src, int sx, int sy, Span<float> dst, int tensorW, int tensorH, int dstX, int dstY, int dstW, int dstH)
+    {
+        var plane = tensorW * tensorH;
+        var lut = ByteToUnit; var data = src.Data; var w = src.Width;
+        var xStart = Math.Max(0, -dstX); var xEnd = Math.Min(dstW, tensorW - dstX);
+        var n = xEnd - xStart;
+        if (n <= 0) return;
+        var inside = sx + xStart >= 0 && sx + xEnd <= w;   // 소스 x 를 가장자리로 당길 필요가 없는가
+        for (var y = 0; y < dstH; y++)
+        {
+            var ty = dstY + y;
+            if (ty < 0 || ty >= tensorH) continue;
+            var rowBase = Math.Clamp(sy + y, 0, src.Height - 1) * w;
+            var o = ty * tensorW + dstX + xStart;
+            var r = dst.Slice(o, n); var g = dst.Slice(plane + o, n); var b = dst.Slice(2 * plane + o, n);
+            if (inside)
+            {
+                var row = data.AsSpan((rowBase + sx + xStart) * 3, n * 3);
+                for (var i = 0; i < n; i++)
+                {
+                    b[i] = lut[row[i * 3]]; g[i] = lut[row[i * 3 + 1]]; r[i] = lut[row[i * 3 + 2]];   // BGR → RGB
+                }
+            }
+            else
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    var so = (rowBase + Math.Clamp(sx + xStart + i, 0, w - 1)) * 3;
+                    b[i] = lut[data[so]]; g[i] = lut[data[so + 1]]; r[i] = lut[data[so + 2]];
                 }
             }
         }

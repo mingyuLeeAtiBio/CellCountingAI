@@ -111,13 +111,21 @@ public sealed class OnnxDetector : IDisposable
         if (!File.Exists(path)) throw new FileNotFoundException("ONNX 모델이 없습니다.", path);
         if (preferGpu)
         {
-            try
+            // 전용 메모리가 가장 큰 장치(보통 외장 GPU)를 먼저 쓰고, 안 되면 0번 장치, 그것도 안 되면 CPU.
+            var best = GpuAdapters.PickFastest(GpuAdapters.List());
+            var tries = new List<(int id, string name)>();
+            if (best != null) tries.Add((best.Index, $"DirectML · {best.Name}"));
+            if (best is not { Index: 0 }) tries.Add((0, "DirectML"));
+            foreach (var (id, name) in tries)
             {
-                var o = new SessionOptions { ExecutionMode = ExecutionMode.ORT_SEQUENTIAL, EnableMemoryPattern = false };
-                o.AppendExecutionProvider_DML(0);
-                return (new InferenceSession(path, o), "DirectML");
+                try
+                {
+                    var o = new SessionOptions { ExecutionMode = ExecutionMode.ORT_SEQUENTIAL, EnableMemoryPattern = false };
+                    o.AppendExecutionProvider_DML(id);
+                    return (new InferenceSession(path, o), name);
+                }
+                catch (Exception) { /* 이 장치 실패 → 다음 후보 */ }
             }
-            catch (Exception) { /* GPU 실패 → CPU */ }
         }
         return (new InferenceSession(path, new SessionOptions()), "CPU");
     }
