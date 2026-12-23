@@ -40,7 +40,7 @@ public sealed partial class LabelingViewModel
     [RelayCommand]
     private void BrowseAutoModel()
     {
-        var dlg = new OpenFileDialog { Filter = "ONNX 모델|*.onnx", Title = "자동 라벨에 쓸 검출기 ONNX 선택" };
+        var dlg = new OpenFileDialog { ClientGuid = DialogIds.Model, Filter = "ONNX 모델|*.onnx", Title = "자동 라벨에 쓸 검출기 ONNX 선택" };
         var dir = File.Exists(Auto.DetectorPath) ? Path.GetDirectoryName(Auto.DetectorPath) : _main.Training.OutputDir;
         if (Directory.Exists(dir)) dlg.InitialDirectory = Path.GetFullPath(dir);
         if (dlg.ShowDialog() == true) Auto.DetectorPath = dlg.FileName;

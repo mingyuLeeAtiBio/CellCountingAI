@@ -418,7 +418,7 @@ public sealed partial class LabelingViewModel : ObservableObject
     {
         var dlg = new OpenFileDialog
         {
-            Multiselect = true, Title = "이미지 추가",
+            ClientGuid = DialogIds.LabelImages, Multiselect = true, Title = "이미지 추가",
             Filter = "이미지|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|모든 파일|*.*",
         };
         if (dlg.ShowDialog() != true) return;
@@ -428,7 +428,7 @@ public sealed partial class LabelingViewModel : ObservableObject
     [RelayCommand]
     private void AddFolder()
     {
-        var dlg = new OpenFolderDialog { Title = "이미지 폴더 추가 (하위 폴더명이 샘플 ID 가 됩니다)" };
+        var dlg = new OpenFolderDialog { ClientGuid = DialogIds.LabelImages, Title = "이미지 폴더 추가 (하위 폴더명이 샘플 ID 가 됩니다)" };
         if (dlg.ShowDialog() != true) return;
         var root = dlg.FolderName;
         var files = Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
@@ -563,7 +563,7 @@ public sealed partial class LabelingViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanExport))]
     private async Task ExportYoloAsync()
     {
-        var dlg = new OpenFolderDialog { Title = "YOLO 데이터셋 출력 폴더 선택" };
+        var dlg = new OpenFolderDialog { ClientGuid = DialogIds.Dataset, Title = "YOLO 데이터셋 출력 폴더 선택" };
         if (dlg.ShowDialog() != true) return;
         IsBusy = true;
         try
@@ -593,6 +593,9 @@ public sealed partial class LabelingViewModel : ObservableObject
             var preNote = pre.Enabled ? "\n\n전처리(ROI 크롭 + 배경 보정) 적용본을 PNG 로 저장했고 라벨은 ROI 기준으로 변환했습니다. 추론 탭도 같은 전처리를 거칩니다." : "";
             var unlabeled = Images.Where(i => i.Boxes.Count > 0 || i.IsDone).Sum(i => i.Boxes.Count(b => b.IsUnlabeled));
             if (unlabeled > 0) warn += $"\n\n주의: 미확정 박스 {unlabeled}개는 내보내지 않았습니다. 그 세포들은 학습에서 '배경'으로 취급되어 모델이 세포를 놓치도록 배웁니다. 판정하거나 지운 뒤 다시 내보내세요.";
+            var predicted = Images.Where(i => i.Boxes.Count > 0 || i.IsDone).Sum(i => i.Boxes.Count(b => b.IsPredicted && !b.IsUnlabeled));
+            var predictedImages = Images.Count(i => i.Boxes.Any(b => b.IsPredicted && !b.IsUnlabeled));
+            if (predicted > 0) warn += $"\n\n주의: 확정하지 않은 예측 박스 {predicted}개(이미지 {predictedImages}장)는 내보내지 않았습니다. 그 세포들은 학습에서 '배경'으로 취급되어 모델이 세포를 놓치도록 배웁니다. 이미지마다 검토한 뒤 '예측 확정'(Enter)을 누르고 다시 내보내세요.";
             if (s.SkippedClasses is { Count: > 0 } sk)
                 warn += $"\n\n라벨이 없는 클래스({string.Join(", ", sk)})는 데이터셋에서 뺐습니다. 이 모델은 그 클래스를 찾지 않습니다. 필요하면 라벨링한 뒤 다시 내보내고 학습하세요.";
             var tileNote = s.TileSize > 0 ? $"\n\n원본 {s.SourceImages}장을 {s.TileSize}px 타일(겹침 {pre.TileOverlap:P0})로 잘라 저장했습니다. 학습 입력 크기를 {s.TileSize} 로 맞췄습니다." : "";

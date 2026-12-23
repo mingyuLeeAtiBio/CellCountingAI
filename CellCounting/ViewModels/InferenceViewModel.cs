@@ -145,14 +145,14 @@ public sealed partial class InferenceViewModel : ObservableObject
     [RelayCommand]
     private void BrowseDetector()
     {
-        var dlg = new OpenFileDialog { Filter = "ONNX 모델|*.onnx", Title = "검출기 ONNX 선택" };
+        var dlg = new OpenFileDialog { ClientGuid = DialogIds.Model, Filter = "ONNX 모델|*.onnx", Title = "검출기 ONNX 선택" };
         if (dlg.ShowDialog() == true) DetectorPath = dlg.FileName;
     }
 
     [RelayCommand]
     private void BrowseClassifier()
     {
-        var dlg = new OpenFileDialog { Filter = "ONNX 모델|*.onnx", Title = "분류기 ONNX 선택" };
+        var dlg = new OpenFileDialog { ClientGuid = DialogIds.Model, Filter = "ONNX 모델|*.onnx", Title = "분류기 ONNX 선택" };
         if (dlg.ShowDialog() == true) { ClassifierPath = dlg.FileName; UseClassifier = true; }
     }
 
@@ -233,7 +233,7 @@ public sealed partial class InferenceViewModel : ObservableObject
     [RelayCommand]
     private void BrowseImage()
     {
-        var dlg = new OpenFileDialog { Filter = "이미지|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff", Title = "측정할 이미지 (여러 장 선택 가능)", Multiselect = true };
+        var dlg = new OpenFileDialog { ClientGuid = DialogIds.MeasureImages, Filter = "이미지|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff", Title = "측정할 이미지 (여러 장 선택 가능)", Multiselect = true };
         if (dlg.ShowDialog() != true) return;
         var n = AddSamples(dlg.FileNames);
         _main.Status = n == 0 ? "이미 목록에 있는 이미지입니다." : $"이미지 {n}장 추가. '{RunText}'을 누르면 추론합니다.";
@@ -242,7 +242,7 @@ public sealed partial class InferenceViewModel : ObservableObject
     [RelayCommand]
     private void AddFolder()
     {
-        var dlg = new OpenFolderDialog { Title = "이미지 폴더 선택 (폴더의 모든 이미지를 목록에 추가)" };
+        var dlg = new OpenFolderDialog { ClientGuid = DialogIds.MeasureImages, Title = "이미지 폴더 선택 (폴더의 모든 이미지를 목록에 추가)" };
         if (dlg.ShowDialog() != true) return;
         var n = AddSamples(ImagesIn(dlg.FolderName));
         _main.Status = n == 0 ? "추가할 이미지가 없습니다." : $"이미지 {n}장 추가.";
@@ -324,7 +324,7 @@ public sealed partial class InferenceViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task RunFolderAsync()
     {
-        var dlg = new OpenFolderDialog { Title = "프레임 폴더 선택 (모든 이미지에 대해 카운트)" };
+        var dlg = new OpenFolderDialog { ClientGuid = DialogIds.MeasureImages, Title = "프레임 폴더 선택 (모든 이미지에 대해 카운트)" };
         if (dlg.ShowDialog() != true) return;
         await RunFolderAsync(dlg.FolderName);
     }
@@ -343,7 +343,7 @@ public sealed partial class InferenceViewModel : ObservableObject
     private void ExportCsv()
     {
         if (DoneFrames.Count == 0) { MessageBox.Show("내보낼 결과가 없습니다."); return; }
-        var dlg = new SaveFileDialog { Filter = "CSV|*.csv", FileName = "counts.csv" };
+        var dlg = new SaveFileDialog { ClientGuid = DialogIds.Results, Filter = "CSV|*.csv", FileName = "counts.csv" };
         if (dlg.ShowDialog() != true) return;
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder("file,live,dead,other,viability,concentration_per_ml,ms\n");

@@ -59,21 +59,21 @@ public sealed partial class TrainingViewModel : ObservableObject
     [RelayCommand]
     private void BrowsePython()
     {
-        var dlg = new OpenFileDialog { Filter = "python.exe|python.exe|모든 파일|*.*", Title = "Python 실행 파일 선택" };
+        var dlg = new OpenFileDialog { ClientGuid = DialogIds.Python, Filter = "python.exe|python.exe|모든 파일|*.*", Title = "Python 실행 파일 선택" };
         if (dlg.ShowDialog() == true) PythonExe = dlg.FileName;
     }
 
     [RelayCommand]
     private void BrowseDataset()
     {
-        var dlg = new OpenFileDialog { Filter = "data.yaml|*.yaml;*.yml", Title = "YOLO data.yaml 선택" };
+        var dlg = new OpenFileDialog { ClientGuid = DialogIds.Dataset, Filter = "data.yaml|*.yaml;*.yml", Title = "YOLO data.yaml 선택" };
         if (dlg.ShowDialog() == true) DatasetYaml = dlg.FileName;
     }
 
     [RelayCommand]
     private void BrowseOutput()
     {
-        var dlg = new OpenFolderDialog { Title = "학습 결과 출력 폴더" };
+        var dlg = new OpenFolderDialog { ClientGuid = DialogIds.TrainOutput, Title = "학습 결과 출력 폴더" };
         if (dlg.ShowDialog() == true) OutputDir = dlg.FolderName;
     }
 

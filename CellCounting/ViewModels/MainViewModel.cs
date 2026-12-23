@@ -59,7 +59,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void OpenProject()
     {
         if (!ConfirmDiscard()) return;
-        var dlg = new OpenFileDialog { Filter = "CellCounting 프로젝트 (*.json)|*.json", Title = "프로젝트 열기" };
+        var dlg = new OpenFileDialog { ClientGuid = DialogIds.Project, Filter = "CellCounting 프로젝트 (*.json)|*.json", Title = "프로젝트 열기" };
         if (dlg.ShowDialog() != true) return;
         OpenProjectFrom(dlg.FileName);
     }
@@ -87,7 +87,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void SaveProjectAs()
     {
-        var dlg = new SaveFileDialog { Filter = "CellCounting 프로젝트 (*.json)|*.json", FileName = "project.json", Title = "프로젝트 저장" };
+        var dlg = new SaveFileDialog { ClientGuid = DialogIds.Project, Filter = "CellCounting 프로젝트 (*.json)|*.json", FileName = "project.json", Title = "프로젝트 저장" };
         if (dlg.ShowDialog() != true) return;
         SaveTo(dlg.FileName);
     }
