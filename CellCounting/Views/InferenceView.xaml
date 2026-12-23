@@ -60,6 +60,19 @@
                     <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE74D;" Command="{Binding RemoveSampleCommand}" ToolTip="고른 이미지를 목록에서 제거" AutomationProperties.Name="고른 이미지 제거" />
                     <Button Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE894;" Command="{Binding ClearSamplesCommand}" ToolTip="목록 비우기" AutomationProperties.Name="목록 비우기" />
                 </Grid>
+                <!-- 자동 측정: 카메라가 연결됐을 때만. 주기와 횟수는 오른쪽 '카메라' 설정에서 정한다 -->
+                <Button DockPanel.Dock="Bottom" Margin="0,8,0,0" MinHeight="40" Content="{Binding AutoText}" Command="{Binding ToggleAutoCommand}"
+                        Visibility="{Binding CameraConnected, Converter={StaticResource BoolToVis}}"
+                        ToolTip="오른쪽 '카메라' 설정의 주기마다 찍어 전부 저장하고 셉니다. 다시 누르면 촬영을 멈추고, 밀린 프레임을 마저 셉니다." />
+                <!-- 카메라: 연결 전에는 연결 버튼, 연결되면 촬영 버튼 -->
+                <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Button Style="{StaticResource Outline}" MinHeight="44" Content="카메라 연결" Command="{Binding ToggleCameraCommand}"
+                            Visibility="{Binding CameraConnected, Converter={StaticResource BoolToVis}, ConverterParameter=invert}"
+                            ToolTip="Basler 카메라를 연결해 실시간 화면을 봅니다" />
+                    <Button Style="{StaticResource Outline}" MinHeight="44" Content="촬영해서 측정" Command="{Binding CaptureCommand}"
+                            Visibility="{Binding CameraConnected, Converter={StaticResource BoolToVis}}"
+                            ToolTip="지금 카메라 화면을 찍어 저장하고 바로 셉니다. 흐름을 멈춘 뒤 누르세요." />
+                </Grid>
                 <ListBox ItemsSource="{Binding Frames}" SelectedItem="{Binding SelectedFrame}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
@@ -89,12 +102,13 @@
             <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Padding="16,6,16,10" Margin="0,16,0,0">
                 <StackPanel>
                     <Grid Height="40" Margin="0,0,10,0">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="28*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="18*" /><ColumnDefinition Width="22*" /></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="27*" /><ColumnDefinition Width="13*" /><ColumnDefinition Width="13*" /><ColumnDefinition Width="15*" /><ColumnDefinition Width="20*" /><ColumnDefinition Width="12*" /></Grid.ColumnDefinitions>
                         <TextBlock Style="{StaticResource HeadCell}" TextAlignment="Left" Text="파일" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Style="{StaticResource HeadCell}" Text="live" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="2" Style="{StaticResource HeadCell}" Text="dead" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="3" Style="{StaticResource HeadCell}" Text="생존율" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="4" Style="{StaticResource HeadCell}" Text="cells/mL" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="5" Style="{StaticResource HeadCell}" Text="이동" VerticalAlignment="Center" ToolTip="자동 측정: 바로 앞 프레임에서 이 프레임까지 세포가 화면의 몇 %를 흘렀는지. 100% 면 겹치지도 빠지지도 않습니다. '-' 는 재지 못한 것(첫 프레임, 겹치는 세포 부족)." />
                     </Grid>
                     <Border Height="1" Background="{StaticResource Line}" />
                     <TextBlock Text="추론을 마친 이미지가 여기에 한 줄씩 쌓입니다." Margin="8,12">
@@ -114,12 +128,13 @@
                                     <Border x:Name="B" Height="38" Background="Transparent" BorderBrush="{StaticResource LineSoft}" BorderThickness="0,0,0,1" Margin="0,0,10,0"
                                             Cursor="Hand" MouseLeftButtonUp="Row_Click" ToolTip="{Binding Ms, StringFormat='누르면 이 이미지를 보여 줍니다 · 추론 {0:F0} ms'}">
                                         <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="28*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="18*" /><ColumnDefinition Width="22*" /></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="27*" /><ColumnDefinition Width="13*" /><ColumnDefinition Width="13*" /><ColumnDefinition Width="15*" /><ColumnDefinition Width="20*" /><ColumnDefinition Width="12*" /></Grid.ColumnDefinitions>
                                             <TextBlock Style="{StaticResource Cell}" TextAlignment="Left" FontWeight="Medium" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Grid.Column="1" Style="{StaticResource Cell}" Text="{Binding Live}" />
                                             <TextBlock Grid.Column="2" Style="{StaticResource Cell}" Text="{Binding Dead}" />
                                             <TextBlock Grid.Column="3" Style="{StaticResource Cell}" Text="{Binding Viability, Converter={StaticResource PercentNumber}, StringFormat='{}{0}%'}" />
                                             <TextBlock Grid.Column="4" Style="{StaticResource Cell}" Text="{Binding ConcentrationPerMl, Converter={StaticResource Sci}}" />
+                                            <TextBlock Grid.Column="5" Style="{StaticResource Cell}" Text="{Binding ShiftText}" />
                                         </Grid>
                                     </Border>
                                     <DataTemplate.Triggers>
@@ -140,7 +155,7 @@
                     </ScrollViewer>
                     <!-- 합계 · 평균: live/dead 는 합계, 생존율은 합계 기준, 농도는 이미지 평균 -->
                     <Grid Height="38" Margin="0,0,10,0" ToolTip="live·dead 는 합계, 생존율은 합계로 계산, 농도는 이미지 평균입니다">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="28*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="16*" /><ColumnDefinition Width="18*" /><ColumnDefinition Width="22*" /></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="27*" /><ColumnDefinition Width="13*" /><ColumnDefinition Width="13*" /><ColumnDefinition Width="15*" /><ColumnDefinition Width="20*" /><ColumnDefinition Width="12*" /></Grid.ColumnDefinitions>
                         <TextBlock FontWeight="SemiBold" Text="합계 · 평균" VerticalAlignment="Center" Padding="8,0" />
                         <TextBlock Grid.Column="1" Style="{StaticResource Cell}" FontWeight="SemiBold" Text="{Binding Aggregate.Live}" />
                         <TextBlock Grid.Column="2" Style="{StaticResource Cell}" FontWeight="SemiBold" Text="{Binding Aggregate.Dead}" />
@@ -154,6 +169,8 @@
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="16,10" LastChildFill="False">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <ToggleButton Style="{StaticResource ToggleSecondary}" Content="실시간" Margin="0,0,8,0" IsChecked="{Binding IsLive}"
+                                          Visibility="{Binding CameraConnected, Converter={StaticResource BoolToVis}}" ToolTip="카메라 영상을 계속 보여 줍니다. 끄면 마지막 화면에서 멈춥니다." />
                             <Button Content="다시 추론" Command="{Binding RunCurrentCommand}" Margin="0,0,8,0" ToolTip="지금 보고 있는 이미지만 현재 설정으로 다시 추론합니다" />
                             <ToggleButton Style="{StaticResource ToggleSecondary}" Content="박스 숨기기" Margin="0,0,8,0"
                                           IsChecked="{Binding ShowBoxes, Converter={StaticResource InverseBool}}" ToolTip="검출 박스를 가리고 이미지만 봅니다" />
@@ -280,6 +297,52 @@
                                     <CheckBox IsChecked="{Binding PreferGpu}" Content="GPU(DirectML) 우선" Margin="0,12,0,10" />
                                     <Button Style="{StaticResource Outline}" Content="모델 불러오기" Command="{Binding LoadModelsCommand}" />
                                     <TextBlock Style="{StaticResource Sub}" FontSize="12" Text="{Binding ModelInfo}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Expander>
+
+                            <Expander>
+                                <Expander.Header>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="카메라" />
+                                        <TextBlock Style="{StaticResource Sub}" Text="{Binding CameraName}" Margin="10,0,0,0" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Expander.Header>
+                                <StackPanel>
+                                    <Button Style="{StaticResource Outline}" Content="{Binding ConnectText}" Command="{Binding ToggleCameraCommand}" Margin="0,0,0,12" />
+                                    <DockPanel Style="{StaticResource Row}" IsEnabled="{Binding CameraConnected}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding ExposureUs}" AutomationProperties.Name="노출 시간" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="노출 시간 (µs)" ToolTip="값을 바꾸고 Tab 을 누르면 적용됩니다. 카메라가 허용하는 범위로 맞춰집니다." />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource Row}" IsEnabled="{Binding CameraConnected}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding CameraGain}" AutomationProperties.Name="게인" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="게인" ToolTip="밝기 증폭. 높이면 밝아지지만 노이즈도 늘어납니다." />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding AutoIntervalMs}" AutomationProperties.Name="자동 측정 주기" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="자동 측정 주기 (ms)" ToolTip="프레임을 찍는 간격. 카메라가 이 간격을 직접 맞춰 찍습니다. 검출이 이보다 느리면 찍은 프레임을 쌓아 두고 뒤따라가며 전부 셉니다. 다음 자동 측정을 시작할 때 적용됩니다." />
+                                    </DockPanel>
+                                    <DockPanel Style="{StaticResource Row}">
+                                        <TextBox Style="{StaticResource Value}" Text="{Binding AutoMaxCount}" AutomationProperties.Name="자동 측정 횟수" />
+                                        <TextBlock Style="{StaticResource FieldName}" Text="자동 측정 횟수" ToolTip="이만큼 찍고 멈춥니다. 0 이면 중지를 누를 때까지 계속합니다. 원본을 전부 저장하며 한 장이 약 15MB 입니다(50ms 주기면 1분에 약 18GB). 오래 돌릴 때는 횟수를 정하세요." />
+                                    </DockPanel>
+                                    <StackPanel Margin="0,0,0,10">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers><DataTrigger Binding="{Binding FlowText}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Style="{StaticResource FieldName}" Text="유속 측정 결과" Margin="0,0,0,4" ToolTip="마지막 자동 측정에서 연속한 프레임의 세포가 함께 이동한 거리로 잰 값입니다." />
+                                        <TextBlock Style="{StaticResource Sub}" FontSize="12" TextWrapping="Wrap" Text="{Binding FlowText}" />
+                                        <Button Content="권장 주기 적용" Command="{Binding ApplyRecommendedIntervalCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                                ToolTip="겹치지 않는 주기를 자동 측정 주기에 넣습니다." />
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource FieldName}" Text="촬영 이미지 저장 폴더" Margin="0,0,0,4" />
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="..." Command="{Binding BrowseCaptureFolderCommand}" Margin="6,0,0,0" ToolTip="저장 폴더 선택" AutomationProperties.Name="저장 폴더 찾아보기" />
+                                        <TextBox Text="{Binding CaptureFolder}" ToolTip="{Binding CaptureFolder}" />
+                                    </DockPanel>
+                                    <TextBlock Style="{StaticResource Sub}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                                               Text="학습 이미지를 찍을 때와 같은 노출·게인·조명을 쓰세요. 밝기나 색이 달라지면 검출이 나빠집니다." />
                                 </StackPanel>
                             </Expander>
 

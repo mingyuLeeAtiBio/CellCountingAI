@@ -28,4 +28,18 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
   </ItemGroup>
 
+  <!-- Basler 카메라(pylon .NET). pylon 을 설치하면 PYLON_DEV_DIR 환경 변수가 잡힌다.
+       설치되지 않은 PC 에서도 빌드되도록 조건부로 참조하고, 없으면 카메라 기능이 빠진 채로 빌드한다(BaslerCamera.cs 의 #if PYLON). -->
+  <PropertyGroup>
+    <PylonAssembly>$(PYLON_DEV_DIR)\Assemblies\Basler.Pylon\net8.0\x64\Basler.Pylon.dll</PylonAssembly>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(PylonAssembly)')">
+    <DefineConstants>$(DefineConstants);PYLON</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(PylonAssembly)')">
+    <Reference Include="Basler.Pylon">
+      <HintPath>$(PylonAssembly)</HintPath>
+    </Reference>
+  </ItemGroup>
+
 </Project>

@@ -26,12 +26,18 @@ public static class DetectionRunner
     public static Result Run(OnnxDetector detector, OnnxPatchClassifier? classifier, PreprocessPipeline preprocess,
         IReadOnlyList<LabelClass> classes, Options options, BitmapSource bitmap, PixelRect? storedRoi = null,
         string? sampleKey = null, IReadOnlyList<string>? sampleFrames = null)
+        => Run(detector, classifier, preprocess, classes, options, ImageUtils.ToBgr24(bitmap), storedRoi, sampleKey, sampleFrames);
+
+    /// <summary>이미 메모리에 있는 BGR24 프레임을 바로 검출한다(카메라 프레임: 파일을 거치지 않는다).</summary>
+    public static Result Run(OnnxDetector detector, OnnxPatchClassifier? classifier, PreprocessPipeline preprocess,
+        IReadOnlyList<LabelClass> classes, Options options, ImageUtils.RgbBuffer frame, PixelRect? storedRoi = null,
+        string? sampleKey = null, IReadOnlyList<string>? sampleFrames = null)
     {
         detector.ConfThreshold = options.ConfThreshold; detector.NmsIoU = options.NmsIoU;
         detector.NmsContainment = options.NmsContainment;
         detector.ContainmentGroup = DetectionFilters.ContainmentGroups(classes);
         detector.ClassRemap = OnnxDetector.BuildClassRemap(detector.ClassNames, classes);
-        var pre = preprocess.Run(ImageUtils.ToBgr24(bitmap), storedRoi, sampleKey, sampleFrames);
+        var pre = preprocess.Run(frame, storedRoi, sampleKey, sampleFrames);
         var dets = detector.Detect(pre.Image);
         var note = "";
         if (options.SizeFilter)

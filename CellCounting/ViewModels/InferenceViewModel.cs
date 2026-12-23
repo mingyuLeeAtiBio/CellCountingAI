@@ -40,7 +40,7 @@ public sealed partial class InferenceViewModel : ObservableObject
     /// <summary>상단 바에 보이는 현재 모델 이름(파일 이름). 모델이 없으면 "모델 없음".</summary>
     [ObservableProperty] private string _modelName = "모델 없음";
     [ObservableProperty] private bool _hasModel;
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCurrentCommand), nameof(RunFolderCommand), nameof(RunCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RunCurrentCommand), nameof(RunFolderCommand), nameof(RunCommand), nameof(CaptureCommand))]
     private bool _isBusy;
 
     [ObservableProperty] private string _imagePath = "";
@@ -80,6 +80,9 @@ public sealed partial class InferenceViewModel : ObservableObject
         public int SpanPx { get; set; }
         public string FilterNote { get; set; } = "";
         public double Ms { get; set; }
+        /// <summary>자동 측정: 바로 앞 프레임에서 이 프레임까지 세포가 화면(채널 방향 길이)의 몇 배를 흘렀는가. 못 쟀으면 null.</summary>
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(ShiftText))] private double? _shiftFraction;
+        public string ShiftText => ShiftFraction is { } f ? (f * 100).ToString("F0", CultureInfo.InvariantCulture) + "%" : "-";
 
         public bool IsDone => Count != null;
         public string StateText => Count is null ? "대기" : Count.Total == 0 ? "세포 없음" : (Count.Viability * 100).ToString("F1", CultureInfo.InvariantCulture) + "%";
@@ -100,11 +103,12 @@ public sealed partial class InferenceViewModel : ObservableObject
     partial void OnResultChanged(CountResult value) { OnPropertyChanged(nameof(ViabilityText)); OnPropertyChanged(nameof(ViabilityUnit)); }
     partial void OnAggregateChanged(CountResult value) => OnPropertyChanged(nameof(AggregateViabilityText));
 
-    public string CurrentName => SelectedFrame?.Name ?? "이미지 없음";
+    public string CurrentName => IsLive ? "실시간 화면" : IsAutoMeasuring && SelectedFrame is null ? "자동 측정" : SelectedFrame?.Name ?? "이미지 없음";
     public int PendingCount => Frames.Count(f => !f.IsDone);
     public string ProgressText => Frames.Count == 0 ? "" : $"{DoneFrames.Count} / {Frames.Count} 완료";
     public string RunText => IsBusy ? "추론 중..." : Frames.Count == 0 ? "추론 실행" : PendingCount > 0 ? $"남은 {PendingCount}장 추론 실행" : "전체 다시 추론";
-    public string DetectionText => SelectedFrame is { IsDone: true } ? $"검출 {Detections.Count}개 · 신뢰도 {ConfThreshold.ToString("0.##", CultureInfo.InvariantCulture)} 이상"
+    public string DetectionText => IsLive ? "'촬영해서 측정'을 누르면 이 화면을 찍어 셉니다"
+        : SelectedFrame is { IsDone: true } ? $"검출 {Detections.Count}개 · 신뢰도 {ConfThreshold.ToString("0.##", CultureInfo.InvariantCulture)} 이상"
         : SelectedFrame is null ? "왼쪽에서 이미지를 추가하세요" : "아직 추론하지 않았습니다";
 
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(RunText));
@@ -117,7 +121,12 @@ public sealed partial class InferenceViewModel : ObservableObject
         OnPropertyChanged(nameof(PendingCount)); OnPropertyChanged(nameof(ProgressText)); OnPropertyChanged(nameof(RunText)); OnPropertyChanged(nameof(DetectionText));
     }
 
-    partial void OnSelectedFrameChanged(FrameRow? value) => ShowFrame(value);
+    partial void OnSelectedFrameChanged(FrameRow? value)
+    {
+        if (value != null && IsLive) IsLive = false;   // 저장된 이미지를 고르면 실시간 화면을 멈추고 그 이미지를 보여 준다
+        if (value is null && IsLive) { ImagePath = ""; SelectedBox = null; Detections.Clear(); Result = new CountResult(); OnPropertyChanged(nameof(DetectionText)); return; }
+        ShowFrame(value);
+    }
 
     private void ShowFrame(FrameRow? value)
     {
@@ -161,24 +170,112 @@ public sealed partial class InferenceViewModel : ObservableObject
     {
         try
         {
-            Detector?.Dispose(); Detector = null;
-            Classifier?.Dispose(); Classifier = null;
-            if (!string.IsNullOrWhiteSpace(DetectorPath))
-                Detector = new OnnxDetector(DetectorPath, PreferGpu) { ConfThreshold = ConfThreshold, NmsIoU = NmsIoU };
-            if (UseClassifier && !string.IsNullOrWhiteSpace(ClassifierPath))
-                Classifier = new OnnxPatchClassifier(ClassifierPath);
-            ModelInfo = Detector is null ? "모델 없음"
-                : $"검출기: {Path.GetFileName(DetectorPath)} | 입력 {Detector.InputSize}px | {Detector.Provider} | {(Detector.SupportsBatch ? "타일 묶음 실행" : "타일 개별 실행(구형 내보내기)")}"
-                  + (Classifier != null ? $" | 분류기 {Classifier.PatchSize}px" : "");
-            HasModel = Detector != null;
-            ModelName = Detector is null ? "모델 없음" : Path.GetFileName(DetectorPath);
+            var (det, cls) = CreateModels(DetectorPath, UseClassifier ? ClassifierPath : "", PreferGpu);
+            SetModels(det, cls);
             _main.Status = ModelInfo;
+            SaveSettings();
         }
         catch (Exception ex)
         {
-            ModelInfo = "로드 실패"; HasModel = false; ModelName = "모델 없음";
+            SetModels(null, null); ModelInfo = "로드 실패";
             MessageBox.Show(ex.Message, "모델 로드 실패", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private static (OnnxDetector?, OnnxPatchClassifier?) CreateModels(string detectorPath, string classifierPath, bool preferGpu)
+    {
+        OnnxDetector? det = null;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(detectorPath)) det = new OnnxDetector(detectorPath, preferGpu);
+            var cls = string.IsNullOrWhiteSpace(classifierPath) ? null : new OnnxPatchClassifier(classifierPath);
+            return (det, cls);
+        }
+        catch { det?.Dispose(); throw; }
+    }
+
+    private void SetModels(OnnxDetector? detector, OnnxPatchClassifier? classifier)
+    {
+        Detector?.Dispose(); Classifier?.Dispose();
+        Detector = detector; Classifier = classifier;
+        if (Detector != null) { Detector.ConfThreshold = ConfThreshold; Detector.NmsIoU = NmsIoU; }
+        ModelInfo = Detector is null ? "모델 없음"
+            : $"검출기: {Path.GetFileName(DetectorPath)} | 입력 {Detector.InputSize}px | {Detector.Provider} | {(Detector.SupportsBatch ? "타일 묶음 실행" : "타일 개별 실행(구형 내보내기)")}"
+              + (Classifier != null ? $" | 분류기 {Classifier.PatchSize}px" : "");
+        HasModel = Detector != null;
+        ModelName = Detector is null ? "모델 없음" : Path.GetFileName(DetectorPath);
+    }
+
+    // ---------- 앱을 다시 켜도 남는 설정 ----------
+
+    /// <summary>설정 파일 경로. null 이면 저장도 복원도 하지 않는다(테스트, 설정 파일을 쓰지 않는 실행).</summary>
+    public string? SettingsPath { get; set; }
+
+    public MeasureSettings ToSettings() => new()
+    {
+        DetectorPath = DetectorPath, ClassifierPath = ClassifierPath, UseClassifier = UseClassifier, PreferGpu = PreferGpu,
+        ConfThreshold = ConfThreshold, NmsIoU = NmsIoU, NmsContainment = NmsContainment,
+        SizeFilterEnabled = SizeFilterEnabled, SizeReferencePx = SizeReferencePx,
+        CaptureFolder = CaptureFolder, AutoIntervalMs = AutoIntervalMs, AutoMaxCount = AutoMaxCount,
+    };
+
+    /// <summary>지금 설정을 설정 파일에 쓴다(모델을 불러왔을 때와 앱을 닫을 때).</summary>
+    public void SaveSettings() { if (SettingsPath != null && !_restoring) AppSettings.Save(ToSettings(), SettingsPath); }
+
+    private bool _restoring;
+    /// <summary>바꾸면 바로 저장하는 값. 앱이 닫는 절차 없이 끝나도(강제 종료, 디버깅 중지) 마지막 값이 남는다.</summary>
+    private static readonly HashSet<string> SavedOnChange =
+    [
+        nameof(ConfThreshold), nameof(NmsIoU), nameof(NmsContainment), nameof(SizeFilterEnabled), nameof(SizeReferencePx),
+        nameof(CaptureFolder), nameof(AutoIntervalMs), nameof(AutoMaxCount),
+    ];
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (SettingsPath is null || _restoring || e.PropertyName is null || !SavedOnChange.Contains(e.PropertyName)) return;
+        try { SaveSettings(); } catch (Exception) { /* 저장 실패(디스크, 권한)로 화면 조작이 막히면 안 된다. 닫을 때 다시 저장한다. */ }
+    }
+
+    private void ApplySettings(MeasureSettings st)
+    {
+        DetectorPath = st.DetectorPath; ClassifierPath = st.ClassifierPath; UseClassifier = st.UseClassifier; PreferGpu = st.PreferGpu;
+        ConfThreshold = st.ConfThreshold; NmsIoU = st.NmsIoU; NmsContainment = st.NmsContainment;
+        SizeFilterEnabled = st.SizeFilterEnabled; SizeReferencePx = st.SizeReferencePx;
+        if (!string.IsNullOrWhiteSpace(st.CaptureFolder)) CaptureFolder = st.CaptureFolder;
+        AutoIntervalMs = st.AutoIntervalMs; AutoMaxCount = st.AutoMaxCount;
+    }
+
+    /// <summary>
+    /// 지난번 설정을 되살리고, 그때 쓰던 모델 파일이 아직 있으면 다시 불러온다.
+    /// 모델 준비는 몇 초 걸릴 수 있어 백그라운드에서 한다(창이 먼저 뜬다). 모델을 불러왔으면 true.
+    /// </summary>
+    public async Task<bool> RestoreSettingsAsync()
+    {
+        if (SettingsPath is null || AppSettings.Load(SettingsPath) is not { } st) return false;
+        _restoring = true;   // 되살리는 중간 상태가 파일을 덮어쓰지 않게 한다
+        try { ApplySettings(st); } finally { _restoring = false; }
+
+        if (string.IsNullOrWhiteSpace(DetectorPath)) return false;
+        if (!File.Exists(DetectorPath)) { _main.Status = $"지난번에 쓰던 모델 파일이 없습니다: {DetectorPath}"; return false; }
+        var classifier = UseClassifier && File.Exists(ClassifierPath) ? ClassifierPath : "";
+        var path = DetectorPath; var gpu = PreferGpu;
+        IsBusy = true; ModelInfo = "모델 불러오는 중..."; _main.Status = $"지난번에 쓰던 모델을 불러오는 중: {Path.GetFileName(path)}";
+        try
+        {
+            var (det, cls) = await Task.Run(() => CreateModels(path, classifier, gpu));
+            if (DetectorPath != path || Detector != null) { det?.Dispose(); cls?.Dispose(); return Detector != null; }   // 그 사이 사용자가 다른 모델을 골랐다
+            SetModels(det, cls);
+            _main.Status = ModelInfo;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetModels(null, null); ModelInfo = "로드 실패";
+            _main.Status = $"지난번에 쓰던 모델을 불러오지 못했습니다: {ex.Message}";
+            return false;
+        }
+        finally { IsBusy = false; }
     }
 
     /// <summary>
@@ -187,6 +284,11 @@ public sealed partial class InferenceViewModel : ObservableObject
     /// </summary>
     public (List<Detection> Dets, PixelRect Roi, int SpanPx) RunPipeline(BitmapSource bitmap, PixelRect? storedRoi = null,
         string? sampleKey = null, IReadOnlyList<string>? sampleFrames = null)
+        => RunPipeline(ImageUtils.ToBgr24(bitmap), storedRoi, sampleKey, sampleFrames).Result;
+
+    /// <summary>메모리의 프레임을 바로 추론한다. 후처리 요약(Note)을 함께 돌려주므로 여러 프레임을 이어서 처리해도 섞이지 않는다.</summary>
+    public ((List<Detection> Dets, PixelRect Roi, int SpanPx) Result, string Note) RunPipeline(ImageUtils.RgbBuffer frame, PixelRect? storedRoi = null,
+        string? sampleKey = null, IReadOnlyList<string>? sampleFrames = null)
     {
         if (Detector is null) throw new InvalidOperationException("검출기가 로드되지 않았습니다.");
         var options = new DetectionRunner.Options
@@ -194,9 +296,9 @@ public sealed partial class InferenceViewModel : ObservableObject
             ConfThreshold = ConfThreshold, NmsIoU = NmsIoU, NmsContainment = NmsContainment,
             SizeFilter = SizeFilterEnabled, SizeReferencePx = SizeReferencePx,
         };
-        var r = DetectionRunner.Run(Detector, Classifier, _main.Preprocess, Classes, options, bitmap, storedRoi, sampleKey, sampleFrames);
+        var r = DetectionRunner.Run(Detector, Classifier, _main.Preprocess, Classes, options, frame, storedRoi, sampleKey, sampleFrames);
         _lastFilterNote = r.FilterNote;
-        return (r.Detections, r.Roi, r.SpanPx);
+        return ((r.Detections, r.Roi, r.SpanPx), r.FilterNote);
     }
 
     private volatile string _lastFilterNote = "";

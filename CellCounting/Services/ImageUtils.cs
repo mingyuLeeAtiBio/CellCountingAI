@@ -150,6 +150,75 @@ public static class ImageUtils
     }
 
     /// <summary>영역을 잘라 새 버퍼를 만든다. 영역은 이미지 안으로 클램프된다.</summary>
+    /// <summary>
+    /// BGR24 버퍼를 압축 없는 24비트 BMP 로 저장한다(카메라 촬영본: 화질 손실이 없다).
+    /// 버퍼가 이미 BMP 의 픽셀 순서(BGR)라서 인코더를 거치지 않고 머리말과 줄만 쓴다(줄은 아래에서 위로, 4바이트 단위로 채움).
+    /// </summary>
+    public static void SaveBmp(RgbBuffer buf, string path)
+    {
+        int w = buf.Width, h = buf.Height, stride = w * 3, padded = (stride + 3) & ~3, size = padded * h;
+        Span<byte> head = stackalloc byte[54];
+        head.Clear();
+        head[0] = (byte)'B'; head[1] = (byte)'M';
+        BitConverter.TryWriteBytes(head[2..], 54 + size);
+        BitConverter.TryWriteBytes(head[10..], 54);
+        BitConverter.TryWriteBytes(head[14..], 40);
+        BitConverter.TryWriteBytes(head[18..], w);
+        BitConverter.TryWriteBytes(head[22..], h);
+        BitConverter.TryWriteBytes(head[26..], (short)1);
+        BitConverter.TryWriteBytes(head[28..], (short)24);
+        BitConverter.TryWriteBytes(head[34..], size);
+        BitConverter.TryWriteBytes(head[38..], 3780);   // 96 DPI
+        BitConverter.TryWriteBytes(head[42..], 3780);
+        Span<byte> pad = stackalloc byte[3];
+        pad.Clear(); pad = pad[..(padded - stride)];
+        // 파일 크기만 한 임시 배열을 만들지 않고 줄 단위로 흘려 쓴다(주기 촬영에서 메모리를 아낀다)
+        using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+        fs.Write(head);
+        for (var y = h - 1; y >= 0; y--)
+        {
+            fs.Write(buf.Data, y * stride, stride);
+            if (pad.Length > 0) fs.Write(pad);
+        }
+    }
+
+    /// <summary>
+    /// 이미지 파일을 BGR24 버퍼로 읽는다. <see cref="SaveBmp"/> 로 쓴 것과 같은 꼴(압축 없는 24비트 BMP)이면
+    /// 디코더를 거치지 않고 빌린 버퍼(<see cref="FrameBuffers"/>)에 바로 읽고, 그 밖의 형식은 일반 경로로 읽는다.
+    /// </summary>
+    public static RgbBuffer LoadBgr24(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+            Span<byte> head = stackalloc byte[54];
+            if (fs.Read(head) == 54 && head[0] == 'B' && head[1] == 'M')
+            {
+                var offset = BitConverter.ToInt32(head[10..]); var info = BitConverter.ToInt32(head[14..]);
+                var w = BitConverter.ToInt32(head[18..]); var h = BitConverter.ToInt32(head[22..]);
+                var bpp = BitConverter.ToInt16(head[28..]); var compression = BitConverter.ToInt32(head[30..]);
+                if (info >= 40 && bpp == 24 && compression == 0 && w > 0 && h > 0 && offset >= 54)
+                {
+                    int stride = w * 3, padded = (stride + 3) & ~3;
+                    if (fs.Length >= offset + (long)padded * h)
+                    {
+                        var data = FrameBuffers.Rent(stride * h);
+                        Span<byte> skip = stackalloc byte[3];
+                        fs.Position = offset;
+                        for (var y = h - 1; y >= 0; y--)
+                        {
+                            fs.ReadExactly(data, y * stride, stride);
+                            if (padded > stride) fs.ReadExactly(skip[..(padded - stride)]);
+                        }
+                        return new RgbBuffer { Data = data, Width = w, Height = h };
+                    }
+                }
+            }
+        }
+        catch (EndOfStreamException) { /* 잘린 파일 → 일반 경로가 오류를 알린다 */ }
+        return ToBgr24(LoadBitmap(path));
+    }
+
     public static RgbBuffer Crop(RgbBuffer src, int x, int y, int w, int h)
     {
         var r = ClampRect(x, y, w, h, src.Width, src.Height);

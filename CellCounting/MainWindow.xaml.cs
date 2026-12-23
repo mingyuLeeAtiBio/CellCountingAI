@@ -21,7 +21,14 @@ public partial class MainWindow : Window
         DataContext = _vm;
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Screen)) SyncNav(); };
         SyncNav();
-        Loaded += (_, _) => ApplyStartupArgs(Environment.GetCommandLineArgs().Skip(1).ToArray());
+        Loaded += async (_, _) =>
+        {
+            var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            // 지난번 측정 설정과 모델을 되살린다. 시작 인수로 모델을 주면 그쪽이 우선이다.
+            _vm.Inference.SettingsPath = Services.AppSettings.DefaultPath;
+            if (!args.Contains("--model")) await _vm.Inference.RestoreSettingsAsync();
+            ApplyStartupArgs(args);
+        };
     }
 
     /// <summary>
@@ -91,6 +98,11 @@ public partial class MainWindow : Window
     {
         if (!_vm.ConfirmDiscard()) { e.Cancel = true; return; }
         if (_vm.Training.IsRunning) _vm.Training.StopCommand.Execute(null);
+        // 입력 칸에 값을 치고 바로 닫으면 그 값이 아직 반영되지 않았다(칸을 벗어날 때 반영된다). 닫기 전에 반영한다.
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox box)
+            box.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
+        _vm.Inference.ShutdownCamera();
+        _vm.Inference.SaveSettings();
         base.OnClosing(e);
     }
 }
